@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Traveling Salesman</title>
+<style>
+  body { font-family: sans-serif; padding: 2rem; }
+  #top { display: flex; gap: 2rem; align-items: flex-start; }
+  #scene { background: #fbfbf8; border: 3px solid #333; touch-action: manipulation; user-select: none; }
+  #scene .edgehit { cursor: pointer; }
+  #lenrow { display: flex; gap: 2rem; font-size: 15px; margin: 0.6rem 0 0.2rem; }
+  #lenrow b { font-size: 22px; }
+  #modes { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin-top: 0.6rem; font-size: 0.95em; }
+  #help { font-size: 0.9em; line-height: 1.4; width: 480px; margin-top: 1rem; }
+  #panel { display: flex; flex-direction: column; gap: 0.5rem; width: 340px; }
+  textarea { height: 120px; font-family: monospace; }
+  pre { background: #f4f4f4; padding: 0.5rem; margin: 0; }
+  #state, #record { max-height: 220px; overflow: auto; white-space: pre-wrap; }
+  #msg { min-height: 1.2em; }
+  #setup { display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 0.6rem; align-items: center; margin-bottom: 0.5rem; }
+  #setup input { width: 90px; }
+  #setup .hint { grid-column: 2; color: #666; font-size: 0.8em; margin-top: -0.25rem; }
+</style>
+</head>
+<body>
+<a href="index.html" style="display:inline-block;margin-bottom:1rem;font-size:0.9em;color:#2233cc;text-decoration:none;">&larr; All exercises</a>
+
+<div id="top">
+  <div id="left">
+    <svg id="scene" width="480" height="480" viewBox="0 0 480 480"></svg>
+    <div id="lenrow">
+      <div>Tour length<br><b id="len"></b></div>
+      <div>Shortest so far<br><b id="best"></b></div>
+      <div>Moves<br><b id="count">0</b></div>
+    </div>
+    <div id="modes">
+      <span>Click two edges to swap them.</span>
+      <label><input type="checkbox" id="showlen"> show edge lengths</label>
+    </div>
+    <div id="help">
+      <b>Goal:</b> find the shortest tour that visits every city exactly once and comes back to where it started.
+      The distance between two cities is the straight-line distance between their coordinates (shown in State).<br><br>
+      <b>Setup</b><br>
+      Map seed 0 is the map of Europe from the search exercise (26 cities). Any other map seed places the chosen number of cities at random.<br>
+      Route seed 0 starts with the cities in order (0, 1, 2, &hellip;). Any other route seed starts with a random tour.<br>
+      The same seeds always give the same map and starting tour. Click Reset to start.<br><br>
+      <b>How to move</b><br>
+      The only move is to <i>swap two edges</i> (a 2-opt move): click an edge of the tour, then another edge that doesn't share a city with it.
+      Both edges are removed, and the tour is reconnected the other way. Click the first edge again (or press Esc) to unpick it.<br>
+      Or type one move per line and click Move (cities by number, or by name on the Europe map):<br>
+      <code>swap 2-5 7-1</code>: swap the edges 2&ndash;5 and 7&ndash;1 (both must be edges of the tour).<br><br>
+      Every move is added to the record of actions, with the tour length after it.
+      Reset restores the starting tour and clears the record.
+    </div>
+  </div>
+
+  <div id="panel">
+    <div id="setup">
+      <label for="mapseed">Map seed</label><input id="mapseed" value="0">
+      <span class="hint">0 = Europe</span>
+      <label for="ncities">Cities</label><input id="ncities" type="number" min="4" max="40" value="10">
+      <span class="hint" id="nhint">only for random maps (4&ndash;40)</span>
+      <label for="routeseed">Route seed</label><input id="routeseed" value="1">
+      <span class="hint">0 = cities in order</span>
+      <span></span><button id="reset">Reset</button>
+    </div>
+    <label>Moves</label>
+    <textarea id="moves" placeholder="e.g.&#10;swap 2-5 7-1&#10;swap 0-3 4-6"></textarea>
+    <button id="run">Move</button>
+    <div id="msg"></div>
+    <label>State</label>
+    <pre id="state"></pre>
+    <label>Record of actions</label>
+    <pre id="record"></pre>
+  </div>
+</div>
+
+<script>
+// The map of Europe, as in the search exercise: (x, y) with y pointing north
+const EUROPE = {
+  "Lisbon": [0.5, 2.2], "Madrid": [1.8, 2.8], "Barcelona": [3.0, 3.4], "Paris": [2.8, 5.2],
+  "Brussels": [3.4, 6.0], "Amsterdam": [3.5, 6.7], "London": [2.5, 6.5], "Dublin": [1.2, 6.8],
+  "Hamburg": [4.2, 7.0], "Berlin": [5.2, 6.8], "Frankfurt": [4.0, 5.8], "Munich": [4.5, 5.2],
+  "Zurich": [3.8, 4.8], "Vienna": [5.5, 5.0], "Copenhagen": [4.8, 7.5], "Oslo": [4.5, 8.5],
+  "Stockholm": [5.8, 8.3], "Warsaw": [6.2, 6.5], "Budapest": [5.8, 5.2], "Bucharest": [6.8, 4.2],
+  "Kyiv": [7.5, 6.0], "Rome": [4.8, 3.8], "Milan": [4.0, 4.4], "Athens": [6.2, 2.5],
+  "Riga": [6.5, 7.8], "Helsinki": [6.8, 8.8],
+};
+
+let N = 0;          // number of cities
+let cities = [];    // cities[i] = [x, y]
+let names = null;   // city names on the Europe map, else null
+let tour = [];      // the cities in visiting order; the tour returns to tour[0] at the end
+let best = Infinity;
+let record = [];    // every move made since the last reset, e.g. "swap 2-5 7-1 -> 312.4"
+let selEdge = null; // the first edge clicked: its position in the tour (edge from tour[i] to tour[i+1])
+
+// seeded random number generator (string hash + mulberry32)
+function makeRng(seed) {
+  let a = 0;
+  for (const ch of seed) a = (Math.imul(31, a) + ch.charCodeAt(0)) | 0;
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const dist = (a, b) => Math.hypot(cities[a][0] - cities[b][0], cities[a][1] - cities[b][1]);
+function tourLength(t) {
+  let s = 0;
+  for (let i = 0; i < t.length; i++) s += dist(t[i], t[(i + 1) % t.length]);
+  return s;
+}
+const fmt = x => x.toFixed(names ? 2 : 1);
+const label = i => names ? names[i] : String(i);
+
+function reset() {
+  const mapSeed = document.getElementById("mapseed").value.trim() || "0";
+  const routeSeed = document.getElementById("routeseed").value.trim() || "0";
+  document.getElementById("mapseed").value = mapSeed;
+  document.getElementById("routeseed").value = routeSeed;
+
+  if (mapSeed === "0") {
+    names = Object.keys(EUROPE);
+    cities = names.map(n => EUROPE[n]);
+  } else {
+    names = null;
+    const box = document.getElementById("ncities");
+    const n = Math.max(4, Math.min(40, Math.round(Number(box.value)) || 10));
+    box.value = n;
+    // random cities on whole-number coordinates 0..100, not too close to each other
+    const rand = makeRng("map:" + mapSeed + ":" + n);
+    const minGap = n > 25 ? 7 : n > 12 ? 10 : 14;
+    cities = [];
+    for (let tries = 0; cities.length < n; tries++) {
+      const p = [Math.floor(rand() * 101), Math.floor(rand() * 101)];
+      if (tries > 20000 || cities.every(q => Math.hypot(p[0] - q[0], p[1] - q[1]) >= minGap)) cities.push(p);
+    }
+  }
+  N = cities.length;
+  document.getElementById("nhint").textContent = names ? `the Europe map always has ${N} cities` : "only for random maps (4–40)";
+
+  // starting tour: in order for route seed 0, otherwise shuffled
+  tour = [...Array(N).keys()];
+  if (routeSeed !== "0") {
+    const rand = makeRng("route:" + routeSeed);
+    for (let i = N - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [tour[i], tour[j]] = [tour[j], tour[i]];
+    }
+  }
+  best = tourLength(tour);
+  record = [];
+  selEdge = null;
+  render();
+  showMsg("");
+}
+
+// a city typed as a number, or as a name on the Europe map; -1 if it isn't one
+function cityIndex(tok) {
+  if (/^\d+$/.test(tok)) return Number(tok) < N ? Number(tok) : -1;
+  return names ? names.findIndex(n => n.toLowerCase() === tok.toLowerCase()) : -1;
+}
+const cityError = tok => `"${tok}" isn't a city (use 0 to ${N - 1}${names ? ", or a city name" : ""})`;
+
+// the position i of edge a-b in the tour (the edge from tour[i] to tour[i+1]), or -1
+function edgePos(a, b) {
+  for (let i = 0; i < N; i++) {
+    const x = tour[i], y = tour[(i + 1) % N];
+    if ((x === a && y === b) || (x === b && y === a)) return i;
+  }
+  return -1;
+}
+const edgeText = i => `${label(tour[i])}-${label(tour[(i + 1) % N])}`;
+
+// swap the edges at tour positions i and j: remove both and reconnect the tour the other way.
+// Returns an error string, or nothing if it worked.
+function swapEdges(i, j) {
+  const lo = Math.min(i, j), hi = Math.max(i, j);
+  if (lo === hi) return "pick two different edges";
+  if (hi - lo === 1 || (lo === 0 && hi === N - 1))
+    return `the edges ${edgeText(lo)} and ${edgeText(hi)} share a city`;
+  const text = `swap ${edgeText(lo)} ${edgeText(hi)}`;
+  // a-b ... c-d  becomes  a-c ... b-d: the cities between the two edges are visited backwards
+  tour = [...tour.slice(0, lo + 1), ...tour.slice(lo + 1, hi + 1).reverse(), ...tour.slice(hi + 1)];
+  done(text);
+}
+
+// one move, given as words like ["swap", "2", "5", "7", "1"]; returns an error string, or nothing if it worked
+function move(parts) {
+  const kind = (parts[0] || "").toLowerCase();
+  if (kind === "swap") {
+    if (parts.length !== 5) return `swap needs two edges, like "swap 2-5 7-1"`;
+    const c = parts.slice(1).map(cityIndex);
+    const bad = c.indexOf(-1);
+    if (bad >= 0) return cityError(parts[bad + 1]);
+    const i = edgePos(c[0], c[1]), j = edgePos(c[2], c[3]);
+    if (i < 0) return `${label(c[0])}-${label(c[1])} isn't an edge of the tour`;
+    if (j < 0) return `${label(c[2])}-${label(c[3])} isn't an edge of the tour`;
+    return swapEdges(i, j);
+  }
+  return `"${parts[0]}" isn't a move (use swap, like "swap 2-5 7-1")`;
+}
+
+// after a move that worked: update the best length and the record
+function done(text) {
+  const L = tourLength(tour);
+  best = Math.min(best, L);
+  record.push(`${text} -> ${fmt(L)}`);
+}
+
+const plural = n => `${n} move${n === 1 ? "" : "s"}`;
+
+// play the typed moves from the current tour. Lines that worked are taken out of
+// the box (they're in the record now); a bad line and everything after it stay.
+function run() {
+  const box = document.getElementById("moves");
+  const lines = box.value.split("\n");
+  const before = tourLength(tour);
+  let count = 0;
+  selEdge = null;
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].trim().split(/[\s,\-\u2013]+/).filter(Boolean);
+    if (!parts.length) continue;
+    const err = move(parts);
+    if (err) {
+      box.value = lines.slice(i).join("\n");
+      render();
+      return showMsg(`"${lines[i].trim()}": ${err}. Stopped after ${plural(count)}.`);
+    }
+    count++;
+  }
+  box.value = "";
+  render();
+  showMsg(`Done: ${plural(count)}. ${change(before)}`);
+}
+
+// "Length 312.4 -> 290.2 (22.2 shorter)."
+function change(before) {
+  const after = tourLength(tour), d = after - before;
+  const how = Math.abs(d) < 0.005 ? "no change" : d < 0 ? `${fmt(-d)} shorter` : `${fmt(d)} longer`;
+  return `Length ${fmt(before)} → ${fmt(after)} (${how}).`;
+}
+
+function showMsg(text) {
+  document.getElementById("msg").textContent = text;
+}
+
+// ---------- drawing ----------
+const SIZE = 480, PAD = 36;
+
+// fit the map into the picture, north (larger y) at the top
+function projector() {
+  const xs = cities.map(p => p[0]), ys = cities.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const k = (SIZE - 2 * PAD) / Math.max(x1 - x0, y1 - y0, 1e-9);
+  const ox = (SIZE - (x1 - x0) * k) / 2, oy = (SIZE - (y1 - y0) * k) / 2;
+  return ([x, y]) => [ox + (x - x0) * k, SIZE - oy - (y - y0) * k];
+}
+
+function render() {
+  const px = projector();
+  const showLen = document.getElementById("showlen").checked;
+  const r = N > 25 ? 10 : 13;
+  let s = "";
+
+  const seg = (a, b, color, w, extra = "") => {
+    const [x1, y1] = px(cities[a]), [x2, y2] = px(cities[b]);
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${w}" stroke-linecap="round" ${extra}/>`;
+  };
+  const lenLabel = (a, b) => {
+    const [x1, y1] = px(cities[a]), [x2, y2] = px(cities[b]);
+    return `<text x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - 4}" text-anchor="middle" font-size="10" fill="#555"
+      stroke="#fbfbf8" stroke-width="3" paint-order="stroke" pointer-events="none">${fmt(dist(a, b))}</text>`;
+  };
+
+  // the tour: each edge has a wide invisible line on top so it's easy to click
+  for (let i = 0; i < N; i++) {
+    const a = tour[i], b = tour[(i + 1) % N];
+    const on = selEdge === i;
+    s += seg(a, b, on ? "#f2a623" : "#2233cc", on ? 6 : 3);
+    s += seg(a, b, "transparent", 14, `class="edgehit" data-pos="${i}"`);
+    if (showLen) s += lenLabel(a, b);
+  }
+  // cities, with names on the Europe map
+  cities.forEach((p, i) => {
+    const [x, y] = px(p);
+    s += `<g class="city" data-i="${i}" pointer-events="none">
+      <circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="#222" stroke-width="2"/>
+      <text x="${x}" y="${y + 4}" text-anchor="middle" font-size="${r > 11 ? 13 : 11}" font-weight="bold">${i}</text></g>`;
+    if (names) s += `<text x="${x}" y="${y - r - 3}" text-anchor="middle" font-size="10" fill="#444"
+      stroke="#fbfbf8" stroke-width="3" paint-order="stroke" pointer-events="none">${names[i]}</text>`;
+  });
+  document.getElementById("scene").innerHTML = s;
+
+  const L = tourLength(tour);
+  document.getElementById("len").textContent = fmt(L);
+  document.getElementById("best").textContent = fmt(best);
+  document.getElementById("count").textContent = record.length;
+  document.getElementById("state").textContent =
+    `Tour: ${tour.join(" ")} (back to ${tour[0]})\nLength: ${fmt(L)}\n\nCities (x, y):\n` +
+    cities.map(([x, y], i) => `${i}: ${names ? names[i] + " " : ""}(${x}, ${y})`).join("\n");
+  const rec = document.getElementById("record");
+  rec.textContent = record.length ? record.map((m, i) => `${i + 1}. ${m}`).join("\n") : "(no actions yet)";
+  rec.scrollTop = rec.scrollHeight;
+}
+
+// ---------- clicking ----------
+
+document.getElementById("scene").addEventListener("click", e => {
+  // swap two edges
+  const hit = e.target.closest(".edgehit");
+  if (hit) {
+    const i = Number(hit.dataset.pos);
+    if (selEdge === null) { selEdge = i; render(); return showMsg(`Edge ${edgeText(i)} picked. Now click another edge.`); }
+    if (selEdge === i) { selEdge = null; render(); return showMsg(""); }
+    const before = tourLength(tour), text = `${edgeText(selEdge)} and ${edgeText(i)}`;
+    const err = swapEdges(selEdge, i);
+    if (err) return showMsg(`Can't swap: ${err}. Pick an edge that doesn't touch ${edgeText(selEdge)}.`);
+    selEdge = null;
+    render();
+    return showMsg(`Swapped edges ${text}. ${change(before)}`);
+  }
+});
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && selEdge !== null) { selEdge = null; render(); showMsg("Cancelled."); }
+});
+document.getElementById("showlen").onchange = render;
+document.getElementById("run").onclick = run;
+document.getElementById("reset").onclick = reset;
+reset();
+</script>
+
+</body>
+</html>

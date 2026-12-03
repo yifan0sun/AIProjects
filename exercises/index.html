@@ -335,6 +335,11 @@
         <h3 class="card-title"><a class="card-main" href="eight_queens.html">8 Queens</a></h3>
       </div>
 
+      <div class="card" data-art="tsp">
+        <div class="card-preview"><span class="card-open" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span></div>
+        <h3 class="card-title"><a class="card-main" href="tsp.html">Traveling Salesman</a></h3>
+      </div>
+
       <div class="card" data-art="tictactoe">
         <div class="card-preview"><span class="card-open" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span></div>
         <h3 class="card-title"><a class="card-main" href="tictactoe.html">Tic Tac Toe</a></h3>
@@ -446,6 +451,16 @@
             <rect x="${x + 46}" y="58" width="4" height="30" rx="2" fill="#555"/>
             <circle cx="${x + 48}" cy="56" r="5" fill="#e24b4a"/>`;
         }
+        return out;
+      },
+
+      tsp() {
+        // a few cities and a closed tour through them
+        const pts = [[40, 150], [70, 60], [130, 40], [190, 70], [250, 45], [275, 120], [230, 170], [160, 120], [110, 170]];
+        let out = `<rect x="18" y="20" width="276" height="170" rx="6" fill="#fbfbf8" stroke="#333" stroke-width="2"/>`;
+        out += `<polygon points="${pts.map(p => p.join(",")).join(" ")}" fill="none" stroke="#2233cc" stroke-width="3" stroke-linejoin="round"/>`;
+        pts.forEach(([x, y], i) => out += `<circle cx="${x}" cy="${y}" r="10" fill="#fff" stroke="#222" stroke-width="2"/>
+          <text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" font-weight="bold" font-family="Inter, sans-serif">${i}</text>`);
         return out;
       },
 
