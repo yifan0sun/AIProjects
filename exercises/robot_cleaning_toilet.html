@@ -23,7 +23,8 @@
   #acts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
   #acts button { height: 30px; }
   #pane-txt pre { margin-bottom: 10px; }
-  #log { margin-top: 10px; max-height: 160px; overflow: auto; }
+  #log { max-height: 200px; overflow: auto; }
+  #reclabel { margin-top: 0.5rem; }
 </style>
 </head>
 <body>
@@ -67,7 +68,6 @@
         <button data-a="Scrub">Scrub</button>
         <button id="undo">Undo</button>
       </div>
-      <pre id="log"></pre>
     </div>
     <div class="tab" id="pane-txt" style="display:none">
       <label>Actions</label>
@@ -80,6 +80,8 @@
       <label>Action rules</label>
       <pre id="rulebox"></pre>
     </div>
+    <label id="reclabel">Record of actions</label>
+    <pre id="log"></pre>
   </div>
 </div>
 

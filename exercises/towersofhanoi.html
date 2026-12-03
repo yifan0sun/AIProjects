@@ -9,8 +9,12 @@
   #panel { display: flex; flex-direction: column; gap: 0.5rem; width: 320px; }
   textarea { height: 120px; font-family: monospace; }
   pre { background: #f4f4f4; padding: 0.5rem; margin: 0; }
+  #record { max-height: 200px; overflow: auto; }
   #msg { min-height: 1.2em; }
   #help { font-size: 0.9em; line-height: 1.4; width: 460px; margin-top: 1rem; }
+  #scene { touch-action: none; user-select: none; }
+  #scene .ring.top { cursor: grab; }
+  #scene.dragging, #scene.dragging .ring.top { cursor: grabbing; }
 </style>
 </head>
 <body>
@@ -26,28 +30,32 @@
       A tuple saying which pole each ring is on: (ring 1, ring 2, ring 3).
       The start is <code>(L,L,L)</code> and the goal is <code>(R,R,R)</code>.<br><br>
       <b>How to move</b><br>
-      Type one action per line as <code>RING POLE</code>, e.g. <code>1 R</code> to move ring 1 to pole R.<br>
+      Drag the top ring of a pole and drop it on another pole.<br>
+      Or type one action per line as <code>RING POLE</code>, e.g. <code>1 R</code> to move ring 1 to pole R, and click Move.<br>
       Poles are <code>L</code> (left), <code>C</code> (center) and <code>R</code> (right).<br>
       A move is valid only if the ring is the top ring on its pole, and it goes onto an empty pole or a bigger ring.<br>
-      Click Run to play the actions. Reset restores the starting state.
+      Every move you make is added to the record of actions. Reset restores the starting state and clears the record.
     </div>
   </div>
 
   <div id="panel">
     <button id="reset">Reset</button>
     <label>Actions</label>
-    <textarea id="moves"></textarea>
-    <button id="run">Run</button>
+    <textarea id="moves" placeholder="e.g.&#10;1 R&#10;2 C"></textarea>
+    <button id="run">Move</button>
     <div id="msg"></div>
     <label>State</label>
     <pre id="state"></pre>
+    <label>Record of actions</label>
+    <pre id="record"></pre>
   </div>
 </div>
 
 <script>
 const NUM_RINGS = 3;
 const POLES = ["L", "C", "R"];
-let rings = [];  // rings[i] = pole that ring i+1 is on
+let rings = [];   // rings[i] = pole that ring i+1 is on
+let record = [];  // every move made since the last reset, e.g. "1 R"
 
 // rings on pole p, smallest number first (the smallest one is on top)
 function ringsOn(p) {
@@ -65,35 +73,45 @@ function move(rs, p) {
   const dest = ringsOn(p);
   if (dest.length && Math.min(...dest) < r) return `ring ${r} can't go on top of the smaller ring ${Math.min(...dest)}`;
   rings[r - 1] = p;
+  record.push(`${r} ${p}`);
 }
+
+const solved = () => rings.every(p => p === "R");
 
 function stateText() {
   return `(${rings.join(",")})`;
 }
 
+// play the typed actions from the current state. Lines that worked are taken out of
+// the box (they're in the record now); a bad line and everything after it stay.
 function run() {
-  const lines = document.getElementById("moves").value.split("\n");
+  const box = document.getElementById("moves");
+  const lines = box.value.split("\n");
   let count = 0;
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].replace(/[(),]/g, " ").trim().toUpperCase().split(/\s+/);
     if (parts[0] === "") continue;
     const err = parts.length !== 2 ? "expected two parts, like 1 R" : move(...parts);
     if (err) {
+      box.value = lines.slice(i).join("\n");
       render();
-      return showMsg(`Line ${i + 1}: ${err}. Stopped after ${count} moves.`);
+      return showMsg(`"${lines[i].trim()}": ${err}. Stopped after ${count} move${count === 1 ? "" : "s"}.`);
     }
     count++;
-    if (rings.every(p => p === "R")) {
+    if (solved()) {
+      box.value = lines.slice(i + 1).join("\n").trim();
       render();
-      return showMsg(`Solved in ${count} moves!`);
+      return showMsg(`Solved in ${record.length} moves!`);
     }
   }
+  box.value = "";
   render();
-  showMsg(`Done: ${count} moves.`);
+  showMsg(`Done: ${count} move${count === 1 ? "" : "s"}.`);
 }
 
 function reset() {
   rings = Array(NUM_RINGS).fill("L");
+  record = [];
   render();
   showMsg("");
 }
@@ -103,24 +121,109 @@ function showMsg(text) {
 }
 
 const COLOR = ["#85b7eb", "#5dcaa5", "#f2a623"];
+const BASE = 190, H = 30;
+const poleX = k => 85 + k * 155;
 
 function render() {
-  const BASE = 190, H = 30;
   let s = `<rect x="10" y="${BASE}" width="460" height="12" rx="3" fill="#8a6d3b"/>`;
   POLES.forEach((p, k) => {
-    const cx = 85 + k * 155;
+    const cx = poleX(k);
+    // highlight behind the pole, shown while dragging over it
+    s += `<rect class="drop" data-pole="${p}" x="${cx - 75}" y="40" width="150" height="${BASE - 34}" rx="10" fill="none"/>`;
     s += `<rect x="${cx - 5}" y="50" width="10" height="${BASE - 50}" rx="3" fill="#8a6d3b"/>`;
     s += `<text x="${cx}" y="${BASE + 26}" text-anchor="middle" font-size="14">${p}</text>`;
-    // biggest ring at the bottom
-    ringsOn(p).sort((a, b) => b - a).forEach((r, level) => {
+    // biggest ring at the bottom; the smallest one on a pole is on top and can be dragged
+    const here = ringsOn(p).sort((a, b) => b - a);
+    here.forEach((r, level) => {
       const w = 30 + 34 * r, y = BASE - (level + 1) * H;
-      s += `<rect x="${cx - w / 2}" y="${y}" width="${w}" height="${H - 2}" rx="8" fill="${COLOR[r - 1]}" stroke="#222" stroke-width="1.5"/>`;
-      s += `<text x="${cx}" y="${y + H / 2 + 4}" text-anchor="middle" font-size="14" font-weight="bold">${r}</text>`;
+      const top = level === here.length - 1 ? " top" : "";
+      s += `<g class="ring${top}" data-ring="${r}">
+        <rect x="${cx - w / 2}" y="${y}" width="${w}" height="${H - 2}" rx="8" fill="${COLOR[r - 1]}" stroke="#222" stroke-width="1.5"/>
+        <text x="${cx}" y="${y + H / 2 + 4}" text-anchor="middle" font-size="14" font-weight="bold">${r}</text></g>`;
     });
   });
   document.getElementById("scene").innerHTML = s;
   document.getElementById("state").textContent = stateText();
+  document.getElementById("record").textContent =
+    record.length ? record.map((m, i) => `${i + 1}. ${m}`).join("\n") : "(no actions yet)";
+  const rec = document.getElementById("record");
+  rec.scrollTop = rec.scrollHeight;
 }
+
+// ---------- drag and drop ----------
+const scene = document.getElementById("scene");
+let drag = null;  // { ring, el, startX, startY }
+
+// pointer position in the SVG's own coordinates
+function svgPoint(e) {
+  const pt = scene.createSVGPoint();
+  pt.x = e.clientX; pt.y = e.clientY;
+  return pt.matrixTransform(scene.getScreenCTM().inverse());
+}
+
+// the pole closest to x, or null if it's too far from all of them
+function poleAt(x) {
+  let best = null, dist = 80;
+  POLES.forEach((p, k) => {
+    const d = Math.abs(x - poleX(k));
+    if (d < dist) { dist = d; best = p; }
+  });
+  return best;
+}
+
+// would moving ring r onto pole p be allowed?
+function legal(r, p) {
+  if (rings[r - 1] === p) return false;
+  const dest = ringsOn(p);
+  return !dest.length || Math.min(...dest) > r;
+}
+
+function highlight(p, r) {
+  scene.querySelectorAll(".drop").forEach(el => {
+    const on = el.dataset.pole === p && p !== rings[r - 1];
+    el.setAttribute("fill", on ? (legal(r, p) ? "rgba(93,202,165,0.25)" : "rgba(226,75,74,0.2)") : "none");
+  });
+}
+
+scene.addEventListener("pointerdown", e => {
+  const g = e.target.closest(".ring");
+  if (!g) return;
+  const r = Number(g.dataset.ring);
+  if (!g.classList.contains("top")) {
+    return showMsg(`Ring ${r} isn't the top ring on pole ${rings[r - 1]}. Only the top ring can move.`);
+  }
+  const p = svgPoint(e);
+  drag = { ring: r, el: g, startX: p.x, startY: p.y };
+  scene.appendChild(g);  // draw it above everything else while dragging
+  scene.classList.add("dragging");
+  scene.setPointerCapture(e.pointerId);
+  showMsg("");
+});
+
+scene.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const p = svgPoint(e);
+  drag.el.setAttribute("transform", `translate(${p.x - drag.startX}, ${p.y - drag.startY})`);
+  highlight(poleAt(p.x), drag.ring);
+});
+
+function endDrag(e, cancelled) {
+  if (!drag) return;
+  const r = drag.ring, target = cancelled ? null : poleAt(svgPoint(e).x);
+  drag = null;
+  scene.classList.remove("dragging");
+  if (target && target !== rings[r - 1]) {
+    const err = move(String(r), target);
+    render();
+    if (err) return showMsg(`Can't do that: ${err}.`);
+    showMsg(solved() ? `Solved in ${record.length} moves!` : `Moved ring ${r} to pole ${target}.`);
+  } else {
+    render();  // dropped on its own pole or nowhere: put it back
+  }
+}
+
+scene.addEventListener("pointerup", e => endDrag(e, false));
+scene.addEventListener("pointercancel", e => endDrag(e, true));
 
 document.getElementById("run").onclick = run;
 document.getElementById("reset").onclick = reset;

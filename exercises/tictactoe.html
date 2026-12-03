@@ -21,13 +21,24 @@
   .X { color: #c0392b; }
   .O { color: #2233cc; }
   .empty { color: #ccc; font-size: 20px; font-weight: normal; }
+  #board.clickable .cell.empty { cursor: pointer; }
+  #board.clickable .cell.empty:hover { background: #eef3ff; color: #999; }
+  #who { font-size: 1.05em; margin-bottom: 0.6rem; }
+  #who b { font-size: 1.3em; }
+  #who .turn { color: #555; font-size: 0.9em; margin-left: 0.4rem; }
   #help { font-size: 0.9em; line-height: 1.4; width: 290px; margin-top: 1rem; }
   #panel { display: flex; flex-direction: column; gap: 0.5rem; width: 340px; }
   .row { display: flex; gap: 0.5rem; align-items: center; }
-  textarea { height: 160px; font-family: monospace; }
+  textarea { height: 140px; font-family: monospace; width: 100%; box-sizing: border-box; }
   pre { background: #f4f4f4; padding: 0.5rem; margin: 0; }
+  #record { max-height: 220px; overflow: auto; }
   #msg { min-height: 1.2em; font-weight: bold; }
   h4 { margin: 0.8rem 0 0 0; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { flex: 1; padding: 6px; border: 1px solid #999; background: #eee; cursor: pointer; }
+  .tabs button.on { background: #fff; border-bottom-color: #fff; font-weight: bold; }
+  .tab { border: 1px solid #999; border-top: none; padding: 10px; display: flex; flex-direction: column; gap: 0.4rem; }
+  .note { color: #666; font-size: 0.85em; min-height: 1.2em; }
 </style>
 </head>
 <body>
@@ -35,52 +46,75 @@
 
 <div id="top">
   <div>
+    <div id="who"></div>
     <div id="board"></div>
     <div id="help">
       <b>Goal:</b> get three in a row (across, down or diagonally). X always moves first.<br><br>
       <b>Squares</b> are numbered 0 to 8, row by row (shown in the empty squares).<br><br>
-      <b>Play by hand:</b> type a square number and click Play. The computer replies.<br><br>
-      <b>Play a strategy:</b> paste a JSON object that maps each board to your move.
+      <b>Players:</b> choose who plays <b class="X">X</b> and who plays <b class="O">O</b>:<br>
+      &bull; <b>Me (by hand)</b>: click an empty square (or type its number and click Move). By default you play both marks.<br>
+      &bull; <b>My strategy</b>: the strategy in that mark's tab plays it.<br>
+      &bull; <b>Computer</b>: a computer that plays perfectly. When it plays X you can choose its first move (corner, center or edge).<br>
+      The line above the board shows who plays each mark and whose turn it is.<br><br>
+      <b>Strategies:</b> a strategy is a JSON object that maps each board to a move.
       A board is 9 characters, row by row, with <code>X</code>, <code>O</code> or <code>.</code> for empty.
-      For example <code>{".........": 0, "X...O....": 8}</code>.
-      Click Watch, and your strategy plays the computer at 2 moves a second.
-      If your strategy has no move for a board, the game pauses so you can play that move by hand, then carries on.<br><br>
-      The smart opponent's opening only matters when the computer plays X.
+      For example <code>{".........": 4, "X...O....": 8}</code>.
+      Write it in the X or O tab and click Apply. If nobody plays by hand, the button says Watch and the game plays itself at 2 moves a second.
+      If a strategy has no move for a board, the game pauses so you can play that move by hand, then carries on.<br><br>
+      Every move is added to the record of actions.
     </div>
   </div>
 
   <div id="panel">
+    <h4 style="margin-top:0">Players</h4>
     <div class="row">
-      <label>Opponent
-        <select id="opp">
-          <option value="random">Random</option>
-          <option value="0">Smart (opens corner)</option>
-          <option value="4">Smart (opens center)</option>
-          <option value="1">Smart (opens edge)</option>
+      <b class="X" style="width:1.2em">X</b>
+      <select id="player-X">
+        <option value="me">Me (by hand)</option>
+        <option value="strategy">My strategy (X tab)</option>
+        <option value="computer">Computer</option>
+      </select>
+      <label id="openrow" style="display:none">opens
+        <select id="opening">
+          <option value="0">corner</option>
+          <option value="4">center</option>
+          <option value="1">edge</option>
         </select>
       </label>
-      <label>seed <input id="seed" value="0" size="4"></label>
     </div>
     <div class="row">
-      X (moves first):
-      <label><input type="radio" name="first" value="you" checked> You</label>
-      <label><input type="radio" name="first" value="computer"> Computer</label>
+      <b class="O" style="width:1.2em">O</b>
+      <select id="player-O">
+        <option value="me">Me (by hand)</option>
+        <option value="strategy">My strategy (O tab)</option>
+        <option value="computer">Computer</option>
+      </select>
     </div>
     <button id="new">New game</button>
 
-    <h4>Play by hand</h4>
+    <h4>Move by hand</h4>
     <div class="row">
       <input id="move" placeholder="square, e.g. 4" size="12">
-      <button id="play">Play</button>
+      <button id="play">Move</button>
     </div>
 
-    <h4>Play a strategy</h4>
-    <textarea id="strategy" placeholder='{".........": 0, ...}'></textarea>
-    <button id="watch">Watch</button>
+    <h4>Strategies</h4>
+    <div class="tabs">
+      <button id="tab-X" class="on">X strategy</button>
+      <button id="tab-O">O strategy</button>
+    </div>
+    <div class="tab">
+      <textarea id="strat-X" spellcheck="false" placeholder='X moves, e.g. {".........": 4, ...}'></textarea>
+      <textarea id="strat-O" spellcheck="false" placeholder='O moves, e.g. {"....X....": 0, ...}' style="display:none"></textarea>
+      <button id="apply">Apply</button>
+      <div class="note" id="applied"></div>
+    </div>
 
     <div id="msg"></div>
     <label>State</label>
     <pre id="state"></pre>
+    <label>Record of actions</label>
+    <pre id="record"></pre>
   </div>
 </div>
 
@@ -88,13 +122,7 @@
 const SMART_DATA = "WkdNA1pPTQMsW0taR00DWk87A0VBS1pHTQMsT00ZWkFLWkc7A1pPUQNaQUs7R011LFdNA1pBKloxTXVDT00DWiBLLDFNFVpPTQM7N0taMVEDWk9NYiwgPSxbTQNaTyx1LEFLRUdNA1ouO3U7N1RaR00DOzk7dTtfS1pHTXVaT00DREFLWkc7A1pPLB1aQUtaMU0DO09TA1pBSyxHLANaUU0DWkE9O0dNA0RPTQM7N0taR00dWk9NdVpBS1pHUwNaTztiWkFLLFlNA1o5LAM7Nz1GR00DLC5NdVpBVVpHTXU7TztiLF5LWkc7Ylo5O2JEQUs7R011Wk87HVpBKlpHOwMsT1MDWiBLWjE7A1pRTQM7QSosRzt1Qk9NYlogPSxHOxpaTywDLEFLWkdTA1ouTXUsQUtaWk0DOy47dVpBPURHTWI7OTsDLEFUWkcsYiw5OwNaX0taJjsDLE9NA0BBSzsxLHVaTzsbWkEqLCY7AyxPVQNaID07MTsDWlFNAzs3KiwxLHVFT011WkFLWkdNGVpPOwM7QUtaMVYDWjlNYlpBPVpaTQMsTywDOzc9QUdNdVouTXVaQVRaRzsDO087YixeS1oxTWJaOTtiREFLLEcsYlo5Ox5aQT1aJix1WjlQA1o3SzsxTQNaWU0DLEEqLEc7YkRPTXVaID0sRywdWk87YjtBSywxVgNaOSxiWjc9WlxNAywuLHVaN0tMR011Oy47dSwgVVpHO3U7T00DWl9LWjE7YjtPTXVEQUssMSxiOzk7HVpBPSwmOwNaLlMDO0FLWkdNdSxXTWJaQUtaMTsDTE8sA1pBPVoxTRtaLk0DWjcqLDFRAztPTQMsNz07WU1iWk8sdSxBPUNHLANaLjt1LEFdWiZNAyxPTQNaX0s7R011Wk87A0RBKlpHOwM7OTsdWiBLWjFNdSwuUQM7QUssMSx1WlJNYlogPSwmO3VETywDLEFLWjFNG1ouTXVaQSosMVEDO087A1o3PTtZTWJaOU11OzdLQEcsAywuO2IsN1daJk11Ozk7A1pYSztHO2IsOTtiREEqWjE7Azs5TRhaIEssMSxiLDlTAzsgSywxLHUsUU1iO0E9LDE7YkRPLGI7Nz1aMTsdWi4sYiw3PSxHUwM7LjsDLCA9LFlNYjs5OwM7Nz1ERyxiLDlNdSwgVVomOwNaT011WllLOzFNA1ouO3VBQSosR00DLDksGVogPVpHO2IsT1sDOzdLO0c7AyxWTWIsQSpaMTsDTE8sdVogPSxHTRpaLjsDOzc9LCZTAzs5TXVaID1aWU1iLE87Yjs3PURHLHVaOTtiLCBWWiY7Yiw5LHVaX0s7MTsDWi47A0BBKiwxTWI7OTsdWiA9LEc7YiwuVwM7Nz07Ryx1LFRNYiw3KloxTQNDTyx1LCBLLDEsHVouO3U7NyosR1sDOzk7dTsgPVpZTXVaT00DWkFLREc7A1pPTQNaIFdaMU0DWk9NYlpfSyxHTQNaLk0DREE9WkdNYlpPTR9aN0taJk0DWk9TAyxBSztHTQMsUU11WkEqWiY7dUZPOwNaIEssR00dWjlNAztBPTsxUwMsT01iWjc9O1lNdVouTQNaQUtERztiWk9NA1pBUVoxLANaOU0DWlxLLCZNYixPTXVCQT07Ryx1LC47HVo3KloxTQNaLlQDLCBLLEdNYlpSTXU7QT1aJk0DQ087Ylo3KlpHTRpaOSxiWjdLWjFVAywuLAMsQT1aXU11Oy5NdTs3PURHO2I7Tzt1WkFRWjEsYjs5TXUsWUssJixiLDlNdUNBPTsmLHUsOU0VWjcqOzFNA1pPVAMsICosMU0DWlZNdTsgPSxHLHVETztiOzc9O0c7HVo5LGIsNz07R1MDLC47YixBS1pfTXU7OTsDWiAqQUc7Yiw5TWI7QVBaMSx1LC5NYlpXSywmO3U7Lix1REE9LEdNA1ouLB1aNz1aR01iWi5TAyw3S1omTQM7UU11LEFLO0csA0RPO3VaQSo7R00dWjk7AztBS1pHUwMsOU1iWkFLO1lNdSxPLGJaQUtERzt1Wi4sA1o3VloxOwM7Lix1LFxLLDFNYixPTWJEQT0sJk0DWk8sHVo3PTtHLANaT1MDLDcqO0dNdVpUTXUsICosRztiRC5NA1o3S1pHTRw7T00DLEFLWjFRYlpPTXVaQT1aWCwDWk87AyxBS0YmTQNaOTsDWkFWO0dNYiw5TQMsWSpaRyx1LE87A0IgS1omO3UsT00fO0FLLEdNA1o5UWJaQT1aR011WlMsA1o3S1oxTQNFLk0DLEE9WkdNGTtPTXU7QUssMVViWk87Ylo3SyxeLANaOSwDLDdLTCZNAywuOwNaN1c7R011OzlNdVpXKlpHO2IsLjt1RiBLWjEsdSxPTRU7QUssJjt1OzlSYlpBPSxHTQNaVCwDWjc9O0dNdUUuTQMsNypaMU0cO09NdSwgPVpHUWJaLk0DLEE9LFgsAztPTXUsQT1FJk1iWk87dSxBVDtHLAMsT011LF4qWiZNdVo5TXVFIEs7RzsDLDlNHDtBKloxOwNaOVJiWiBLLDFNdVpQLAM7QT0sMU0DRS5NYjs3PVoxOxw7TyxiLDc9WjFSYlouLHUsNz1aWCwDOzlNA1o3PUUmTWIsT011WjdUO0csdVpPO3VaXipaJjsDLE9NdUUgSzsxTXVaOU0cO0EqLEc7dVpPUmJaID07MU11LFAsAzs3KiwxTXVFLk1iLCA9LDFNHDtPLHUsQUtaMVJiWi47dVpBPVpYLAM7OTsDLEFLRSZNYiw5LHVaN1Q7Ryx1LC47dVpeKloxTXVaT00DQiBLLEc7AztPOx47QT1aMU1iLE9QYlo3SywxLANaUiwDLCA9LEdNA0IuTXUsQUtaR00ZO087dTtBS1oxVmJaOTtiWkE9WlEsAyw5LAM7Nz1BJk11LC5NdVpBXTtHO3U7TztiLF4qWjE7YjtPO3VCIEssMSxiLE87GjtBPSwmOwNaT1tiWjc9LEcsA1pULAMsNz07R00DQi5NdSw3KjtHOxw7Tzt1LCAqLEdSYjtPTXVaQT0sWyxiWk87Ayw3S0YmLANaOTsDLEFXOyZNAyw5LHUsXSo7R011LDk7YkYgKloxTQMsTzsfOyBLLEdNdSxPUWI7QT1aMTsDWlMsYlo3SywxO2JGLiwDLDdLWjFNHzsuTXUsQSosMVFiO087dVo3S1pbLGJaOTsDLDcqRiYsAyw5LAMsN1c7Jk11LC47AyxdKjtHO3U7OTsDRiAqLEdNdSw5LBk7ID1aMU0DLE9VYjs3SyxHLHUsUixiLEE9LCY7A0cuLHUsQUssR00ZOy47dVpBPSwmV2I7OTtiWjdLLF4sYiw5LAMsN0tMJix1LC47dVpBUjsmO3UsTyx1WloqOzE7dTtPTXVCICosMTtiWjlNGzs3S1pHTQNaT1BiLEFLWkdNAyxVLHVaQUtaRzsDQC47A1pBSyxHTRk7OU0DWjdLWkdVYixPTQMsIEssWix1Wk9NdTs3S0cmOwNaLk0DLDdTOzFNAztPOwMsWCosR01iWjk7A0wgPVpHLHVaTzsfOzdLWiY7AyxPW2IsQUs7MSx1LFMsdVpBKiwxTQNMLjsDWiA9LCY7Hzs5TQMsQUtaR1RiLE9NdVpBSzteLHVaTzsDWiBLRyY7A1o5TQM7N1c7MU0DLE8sA1pYKixHTXVaOSwDRiA9Wkc7YlpPTRo7N0taMTsDO09QYixBSywxLANaUix1WiA9WkdNA0MuOwM7Nz1aR00bOzlNYiw3SzsxVWIsTyx1LDcqWlssdVo5TQNaQUtAJjsDLE9NA1ogUTsxTXVaT01iWlsqLEc7A1ouTQNAID1aMU1iWk9NHzs3SyxHO2JaT1diLEE9O0dNA1pZLHVaNypaR011Ri47AywgS1omOx87OU11O0FLLEdbYixPO2JaIEssWyx1WjksAzs3PUYmOwMsLk11WkFdOzFNdTtPO2IsXSosRztiO09NdUYgPVoxLHVaT00VOzdLLCY7Ylo5UWIsQT07MSx1WlMsdVo3PVpHLANBLjsDLDdLWiYsGDs5TXUsQSpaJlZiLE87dVogKlpcLHVaOTtiWkFLQyY7Ayw5LANaIFI7MU11LC5NYlpdKixHO3U7Tyx1RiA9WjE7YjtPTRo7N0ssMSx1O09RYiwgS1oxTQMsVyx1O0FLLEc7A0AuO2JaQT07MTseOzksA1o3PVpHV2IsLk1iLEE9LF8sdTtPLHUsQT1DJjtiWi47dSxBXTsxLAMsT00DWlgqLCZNdVpPTXVDID07RzsDLE9NGjs3KloxTXU7OVBiLCBLLDFNYixSLHU7QT0sJk11Ry47Ylo3PSwmTR47OSxiLDdLWjFVYiwuLHUsN0taXix1OzlNA1pBS0AmO2IsT00DWjdROzEsdVpPTXVaWyosJjsDLC5NdUAgPTsxLANaTzsbOzcqLCZNAyw5VWIsID07RzsDLFYsdTs3KloxLHVBLjtiLCBLLDFNFTs5LHU7ID1aMVRiLC47YixBSyxfLHU7OSx1WjdLQiY7YiwuO3VaQV07MSx1LE9NAztaKiwmO3VaTywDQSA9OzE7A1ouOxg7NyosMU1iWk9WYiwgPSxHO2JaVCx1Ozc9O0dNA0MuO2IsNypaJjsbOzksdSwgPVpHW2IsOU0DWkFLWlosdSxPTQNaQSpAJjt1Wk8sA1pBUTsxOwNaOSwDWlwqLDFNYlpPTXVBID0sRywDWjlNFTs3PVomTWIsOVBiLDdLO0c7A1pZLHUsQSpaMSx1QS47dVogKloxOx47OTsDOyA9WjFQYiw5TWIsQUtaUSx1LE87A1ogS0ImO3VaOU0DOyBTOzE7AyxPLANaXCosMU11Wi5NYkMgPSxHOwM7LjseOzc9WjEsA1ouVWIsN0ssJk1iWlcsdSxBPTsmTQNDLjt1Wjc9OyZNHjs5O2JaQUtaMVViLDksA1pBPVpfLHUsLk0DLEFLQCY7dTtPOwNaQVM7MTtiO087AyxaKiwxLGJaOTsDQSA9LCYsdSxPTRU7Nz07MU0DWk9VYiw3KixHTQM7Vyx1LCA9O0dNA0IuO3U7Nz1aJk0bOzk7dVogS1omV2IsOTsDO0EqWl0sdSw5TWI7QUtAJjt1LC5NA1pBXTsxO3U7TyxiLFoqLDE7YjtPTQNMID0sMSxiWk87Gzs3PSwmLAM7OVViLDc9OyYsAyxWLHUsNyosJk0DTC47dSw3SzsmTRU7OTt1LCBLO0dVYiw5O3U7QSo7Xyx1LDk7YjtBS0MmO3UsOSxiWiBSOzE7dSwuLGJaVz1aR00DWk9NA0A3S1pHTQNaTywfLEFLWkdNAztPUXVaQUtaRywDWlA7A1pBSztHTQNGOU0DWiBLWkdNHCxPTQM7QUtaMVJ1Wk9NYlpBPVpaOwNaTywDOzc9RjFNA1ouTXVaQVYsR00DO087YixePVpHTWJaOTtiRzdLWkcsdVpPTRwsQUtaMU0DOy5VdVpBSyxHLAM7VjsDWkE9WiYsA0w5TQNaNypaRywfLE9NAywgSztHW3VaT011OyBLWlE7A1pPO2I7NypFMU0DWjksdTsgVyxHTWJaT00DWl49WkcsYlpPO3VBN0taJiwDLE87GCxBSzsmTXUsT1Z1WkEqOzFNdVpTOwNaICosMU0DRTlNAzsgPSwxLBwsT01iLEFLWiZSdVpPLHVaQSpaUTsDWi47AztBS0wxTQM7OU1iLCBULEdNYixPO2I7XT1aRyx1O09NA0w3S1oxLANaT00bLEFLLCZNYlo5UXVaQT07Ryx1WlM7A1o3KiwmTQNGOU1iWkFLWkdNHixPLANaN0taR1B1Wi5NYixBSyxfOwM7Tyx1LCA9RTFNYlo5TQNaIFAsRywDLE9NYlpXPVomTXVaLk0DTDdLO0c7Azs5LBwsQSpaMU11Oy5QdVogSywmTQNaWTsDO0E9LEcsYkc5TWJaNz07RyweLE8sYlo3S1oxV3VaLiwDLEE9Wl07AzsuTXUsQUtAMU1iOy47Ayw3UyxHLGI7OTsDLFg9WiYsYiw5OwNMN0s7JjsDWk9NFSxBKjsxOwNaT1t1WiAqLDFNAztQOwM7ID0sRztiRTlNYjs3PSxHLBwsTyx1WkFLWiZVdVouOwNaQSpaXzsDOzlNAztBS0AxTWIsTywDWkFTLEcsdTtPTQNaWT1aJjtiLE9NA0I3SzsxOwM7TywYLEEqLDFNYjtPVnVaID0sJiwDWlk7AyxBS1pHLGJFOU11WkFLO0csHCxPOwNaQSo7R1J1WjlNAztBSztYOwMsT01iWiBLRTFNdVpPLGJaQVQsRzsDO09NA1pePVoxTWJaT01iRTdLLEcsA1ouTRwsQT1aJiwDWk9SdVo3SzsmTQMsUjsDLEEqOyY7dUc5TXVaID1aRywcLE87AywgSzsmUnVaOU11OyBLO1g7AywuTQNaQSpFMU11O09NAztBVCxHO2JaLk0DWl49WjEsYlpPOwNBN0ssJiwDLE9NGCxBPTsmTXUsLlZ1WjcqOzFNdTtQOwMsID07R01iRTlNdSwgSztHTRwsLk0DWkFLWkdQdTtPTQNaQT1aXztiWk9NAzs3PUAxLANaT011LCBWLCZNA1o5LHVaWz07R01iWk87dUI3KlpHLAMsTzsaLCBLWiY7A1o5VHU7QUs7MU11Wlc7YlpBKiwmO3VGOSwDWiA9LEdNGiwuTQM7Nz0sJlB1O09NdVpBSztaO2JaTzsDWiBLTDEsA1o5TWJaQV0sJk0DLE8sdVpXPTtHTXVaLjtiRjcqWkc7AywuLB8sIEtaMSwDWk9bdTtBSywxLHU7UjtiWiBLLDE7YkY5LAM7ID0sRzsaLC5NYjs3PSxHW3U7Tyx1WkFLWlE7YlouOwMsNypGMSwDOzk7YixBXSwmTXVaT00DO1k9O0c7A1pPLANCNypaMU0DO09NGSwgSyxHTWIsT1d1O0E9WiZNA1pXO2JaNypaR00DQjksAywgS1pHOxosLk11O0EqLDFRdTtPO2IsQUtaXjtiWjksdTs3S0YxLAMsOU0DOyBQLCZNdSxPLAM7Wj07Rzt1Wi4sA0E3KloxOwM7OSwYLCBLLDEsA1ouVXU7QT0sJiwDWlk7Ylo3PTsmOwNMOSxiWkE9OzE7GSwuLAMsQUtaR1t1Oy5NdVo3PTtcO2I7Tzt1WkEqRzEsYjs5OwMsQV0sJix1Wk9NA1pZPTsmOwNaLjt1QDcqOzE7A1pPLBgsICosMU1iWk9WdTs3S1pHTQM7VztiLEFLWkcsA0A5LHVaQUs7MU0ZLC47A1pBPTsmUHU7OU0DO0FLWl07YixPTWI7Nz1AMSx1Wk8sdVogViwmOwNaOSx1O1w9OzFNYlpPTXVDNyosRywDWjlNHiwgPVomTWIsOVZ1OzdLO0c7A1pWO2IsQSpaMU1iRzksdVogSywxLB4sLjsDOzdLWkdUdTs5TWIsQT07WjtiLE8sdTs3S0wxLHVaLjt1WiBSLCY7AyxPTWI7WT07MU11Wi4sA0w3KixHOwM7OSweLCA9WjEsA1ouVXU7N0ssJk1iWlc7YixBPTsmTQNMOSx1WjcqOzEsHiwuO2JaQT1aJld1OzksA1o3PTtdO2IsLiwDWjc9QTEsdTsuTXUsQVAsJjtiOzlNdVpXPTsxLGIsOU0DQzcqLCY7A1ouTRssID07MU1iLC5WdTs3KiwmTQNaVztiLDcqWkdNA0M5LHUsIEs7RzsaLC47dTtBKixHVnU7OTtiLEFLO147Yiw5LHU7QUtDMTsDWk9NAzsgVywxTQNaTywDO109LEdNA1ouLANGNz1aR01iWi5NHyw3S1pHLGJaT1F1LEFLO0dNA1pTO3VaQSpaR01iRjk7A1ogS1omTR8sOU0DO0EqWkdRdSxPTWI7QUtaWzt1Wi5NA1pBKkYxOwM7T00DO0FXLDFNYlpPLANaXT0sRywDO09NA0Y3PVomLANaT00fLDdLOyZNAyxPVnUsQSo7RzsDWlQ7dVogKloxO2JBOTsDOzdLWiYsHyw5TWIsQSpaJlF1LE8sdTtBSztbO3VaOSwDO0FLRjE7YlpPTQM7QVMsMSwDWk8sA1pbPSwmTQNaOSxiRzc9O0dNYiwuTR4sNypaJk0DWk9VdSwgSztHTQMsVzt1O0EqWkc7A0I5O2JaIEssR00eLDksAztBPVomUHUsLk1iWjcqWlo7dTtPLGIsQUtHMTtiWi47A1pBUywxLAMsTywDO1g9LCZNdVouLANMNz07RztiO09NGiw3KjtHTQNaT1d1LCAqWkc7YlpVO3U7IEssR00DQDk7YjtBPTtHOxksOSxiO0E9WkdWdSwuLGJaN0ssXDt1Oy4sAyw3S0ExO2I7LjsDWjdTLDEsYjs5TXVaWT0sJixiLDlNA0M3PTsmLHUsTywaLDcqOyY7dTtPW3UsICosR00DO1Y7dTsgPVpHLANMOTtiOzdLO0dNGiw5LGIsQT07JlZ1LC4sdTtBS1peO3U7LjtiLCBLTDE7Yjs5OwNaIFIsMSxiLDlNYlpXPSwmLHUsTyxiQjc9OyY7dTtPLBosNyosJk0DWk9V";
 const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
 
-let SMART = {};          // board -> computer's best move
-let board = ".........";
-let you = "X";           // which mark the student plays
-let oppMove = null;      // function(board) -> square
-let timer = null;
-let strategy = null;     // the pasted strategy, while one is being watched
-
+let SMART = {};  // board -> the computer's best move
 function loadSmart() {
   const key = "tic-tac-toe";
   const raw = atob(SMART_DATA);
@@ -103,17 +131,13 @@ function loadSmart() {
   for (let i = 0; i < s.length; i += 10) SMART[s.slice(i, i + 9)] = Number(s[i + 9]);
 }
 
-// seeded random number generator (string hash + mulberry32)
-function makeRng(seed) {
-  let a = 0;
-  for (const ch of seed) a = (Math.imul(31, a) + ch.charCodeAt(0)) | 0;
-  return () => {
-    a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+let board = ".........";
+let players = { X: "me", O: "me" };  // who plays each mark: "me", "strategy" or "computer"
+let strat = { X: null, O: null };      // the applied strategy for a mark played by "strategy"
+let opening = 0;                       // the computer's first move when it plays X
+let paused = false;                // a strategy had no move, so this one move is played by hand
+let pending = null;                // the timer for the next strategy move
+let record = [];                   // every move this game, e.g. "X (you) -> 4"
 
 function turn(b) { return b.split("X").length === b.split("O").length ? "X" : "O"; }
 
@@ -125,88 +149,113 @@ function result(b) {
 
 function place(b, sq) { return b.slice(0, sq) + turn(b) + b.slice(sq + 1); }
 
-function newGame() {
-  clearInterval(timer);
-  strategy = null;
-  board = ".........";
-  you = document.querySelector("input[name=first]:checked").value === "you" ? "X" : "O";
-  const opp = document.getElementById("opp").value;
-  if (opp === "random") {
-    const rand = makeRng(document.getElementById("seed").value.trim() || "0");
-    oppMove = b => {
-      const empty = [...b].map((v, i) => v === "." ? i : -1).filter(i => i >= 0);
-      return empty[Math.floor(rand() * empty.length)];
-    };
-  } else {
-    oppMove = b => b === "........." ? Number(opp) : SMART[b];
-  }
-  if (you === "O") board = place(board, oppMove(board));
+// play square sq for whoever's turn it is, and record who did it
+function play(sq, who) {
+  const mark = turn(board);
+  board = place(board, sq);
+  record.push(`${mark} (${who}) -> ${sq}`);
+}
+
+const byHand = mark => players[mark] === "me" || paused;
+const NAME = { me: "me", strategy: "my strategy", computer: "computer" };
+
+// after every move: show the result, or let a strategy take its turn
+function next() {
   render();
-  showMsg(`You are ${you}. Your move.`);
-}
-
-// play one square for the student, then let the computer reply
-function playHand() {
-  const sq = document.getElementById("move").value.trim();
-  if (result(board)) return showMsg("The game is over. Click New game.");
-  if (!/^[0-8]$/.test(sq)) return showMsg(`"${sq}" isn't a square (use 0 to 8).`);
-  if (board[sq] !== ".") return showMsg(`Square ${sq} is taken.`);
-  board = place(board, Number(sq));
-  document.getElementById("move").value = "";
-  render();
-  if (endMsg()) return;
-  showMsg("Computer is thinking...");
-  setTimeout(() => {
-    board = place(board, oppMove(board));
-    render();
-    if (endMsg()) return;
-    if (strategy) {  // a strategy game was frozen: let it carry on
-      showMsg("Playing...");
-      timer = setInterval(step, 500);
-    } else showMsg("Your move.");
-  }, 500);
-}
-
-// play the pasted strategy against the computer, 2 moves a second
-function watch() {
-  let s;
-  try {
-    s = JSON.parse(document.getElementById("strategy").value);
-  } catch (e) {
-    return showMsg(`Your JSON doesn't parse: ${e.message}`);
-  }
-  newGame();
-  strategy = s;
-  showMsg("Playing...");
-  timer = setInterval(step, 500);
-}
-
-// one move of the strategy game; if the strategy has no good move, freeze for a hand move
-function step() {
-  if (turn(board) === you) {
-    const sq = strategy[board];
-    let problem = null;
-    if (sq === undefined) problem = `Your strategy has no move for board "${board}".`;
-    else if (!(Number.isInteger(sq) && sq >= 0 && sq <= 8 && board[sq] === "."))
-      problem = `Your strategy plays ${JSON.stringify(sq)} on board "${board}", which isn't an empty square.`;
-    if (problem) {
-      clearInterval(timer);
-      return showMsg(problem + " Play this move by hand.");
-    }
-    board = place(board, sq);
-  } else {
-    board = place(board, oppMove(board));
-  }
-  render();
-  if (endMsg()) clearInterval(timer);
-}
-
-// show the result if the game is over; returns true if it is
-function endMsg() {
   const r = result(board);
-  if (!r) return false;
-  showMsg(r === "draw" ? "Draw." : r === you ? "You win!" : "Computer wins.");
+  if (r) return showMsg(r === "draw" ? "Draw." : `${r} wins!`);
+  const mark = turn(board);
+  if (byHand(mark)) return showMsg(paused ? document.getElementById("msg").textContent : `${mark} to move.`);
+  showMsg(`${mark}: ${NAME[players[mark]]} is playing...`);
+  pending = setTimeout(autoMove, 500);
+}
+
+// a move by the computer or a strategy, whichever plays the mark whose turn it is
+function autoMove() {
+  pending = null;
+  const mark = turn(board);
+  if (players[mark] === "computer") {
+    play(board === "........." ? opening : SMART[board], NAME.computer);
+    return next();
+  }
+  const sq = strat[mark][board];
+  let problem = null;
+  if (sq === undefined) problem = `The ${mark} strategy has no move for board "${board}".`;
+  else if (!(Number.isInteger(sq) && sq >= 0 && sq <= 8 && board[sq] === "."))
+    problem = `The ${mark} strategy plays ${JSON.stringify(sq)} on board "${board}", which isn't an empty square.`;
+  if (problem) {
+    paused = true;
+    render();
+    return showMsg(problem + ` Play this ${mark} move by hand.`);
+  }
+  play(sq, NAME.strategy);
+  next();
+}
+
+function newGame() {
+  clearTimeout(pending); pending = null;
+  board = ".........";
+  paused = false;
+  record = [];
+  next();
+}
+
+// play one square by hand (clicked or typed); returns true if the move was made
+function playSquare(sq) {
+  if (result(board)) { showMsg("The game is over. Click New game."); return false; }
+  const mark = turn(board);
+  if (!byHand(mark)) { showMsg(`${mark} is played by ${NAME[players[mark]]}, not by hand.`); return false; }
+  if (!/^[0-8]$/.test(sq)) { showMsg(`"${sq}" isn't a square (use 0 to 8).`); return false; }
+  if (board[sq] !== ".") { showMsg(`Square ${sq} is taken.`); return false; }
+  play(Number(sq), NAME.me);
+  paused = false;
+  next();
   return true;
+}
+
+function playHand() {
+  const box = document.getElementById("move");
+  if (playSquare(box.value.trim())) box.value = "";
+}
+
+// read the players and the strategies they need, and start a new game
+function apply() {
+  const got = {};
+  for (const mark of ["X", "O"]) {
+    got[mark] = null;
+    if (document.getElementById(`player-${mark}`).value !== "strategy") continue;
+    const text = document.getElementById(`strat-${mark}`).value.trim();
+    if (!text) { showTab(mark); return showMsg(`${mark} is set to "My strategy", but the ${mark} tab is empty.`); }
+    let s;
+    try { s = JSON.parse(text); }
+    catch (e) { showTab(mark); return showMsg(`The ${mark} strategy's JSON doesn't parse: ${e.message}`); }
+    if (typeof s !== "object" || s === null || Array.isArray(s)) {
+      showTab(mark);
+      return showMsg(`The ${mark} strategy must be a JSON object, like {".........": 4}.`);
+    }
+    got[mark] = s;
+  }
+  strat = got;
+  for (const m of ["X", "O"]) players[m] = document.getElementById(`player-${m}`).value;
+  opening = Number(document.getElementById("opening").value);
+  const desc = m => strat[m] ? `my strategy (${Object.keys(strat[m]).length} boards)` : NAME[players[m]];
+  document.getElementById("applied").textContent = `Applied. X: ${desc("X")}, O: ${desc("O")}.`;
+  newGame();
+}
+
+// the button says Watch when nobody plays by hand, Apply otherwise
+function updateApplyButton() {
+  const noHand = ["X", "O"].every(m => document.getElementById(`player-${m}`).value !== "me");
+  document.getElementById("apply").textContent = noHand ? "Watch" : "Apply";
+  document.getElementById("openrow").style.display =
+    document.getElementById("player-X").value === "computer" ? "" : "none";
+}
+
+function showTab(mark) {
+  for (const m of ["X", "O"]) {
+    document.getElementById(`strat-${m}`).style.display = m === mark ? "" : "none";
+    document.getElementById(`tab-${m}`).className = m === mark ? "on" : "";
+  }
 }
 
 function showMsg(text) {
@@ -223,12 +272,42 @@ function render() {
     el.appendChild(cell);
   }
   document.getElementById("state").textContent = board;
+
+  // who plays each mark, and whose turn it is
+  const over = result(board), mark = turn(board);
+  el.classList.toggle("clickable", !over && byHand(mark));
+  const who = m => NAME[players[m]];
+  document.getElementById("who").innerHTML =
+    `<b class="X">X</b>: ${who("X")} &nbsp;&middot;&nbsp; <b class="O">O</b>: ${who("O")}` +
+    `<span class="turn">${over ? "(game over)" : `(${mark} to move${byHand(mark) ? ", by hand" : ""})`}</span>`;
+
+  const rec = document.getElementById("record");
+  rec.textContent = record.length ? record.map((m, i) => `${i + 1}. ${m}`).join("\n") : "(no actions yet)";
+  rec.scrollTop = rec.scrollHeight;
 }
 
-loadSmart();
+// click an empty square to play there
+document.getElementById("board").addEventListener("click", e => {
+  const cells = [...document.querySelectorAll("#board .cell")];
+  const i = cells.indexOf(e.target.closest(".cell"));
+  if (i >= 0 && board[i] === ".") playSquare(String(i));
+});
+
 document.getElementById("new").onclick = newGame;
 document.getElementById("play").onclick = playHand;
-document.getElementById("watch").onclick = watch;
+document.getElementById("move").addEventListener("keydown", e => { if (e.key === "Enter") playHand(); });
+document.getElementById("apply").onclick = apply;
+document.getElementById("tab-X").onclick = () => showTab("X");
+document.getElementById("tab-O").onclick = () => showTab("O");
+// changing a player starts a new game with the new players
+for (const m of ["X", "O"]) document.getElementById(`player-${m}`).addEventListener("change", () => {
+  updateApplyButton();
+  if (document.getElementById(`player-${m}`).value === "strategy") showTab(m);
+  apply();
+});
+document.getElementById("opening").addEventListener("change", apply);
+loadSmart();
+updateApplyButton();
 newGame();
 </script>
 

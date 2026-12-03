@@ -9,6 +9,8 @@
   #board {
     display: inline-grid;
     border: 4px solid #333;
+    touch-action: none;
+    user-select: none;
   }
   .cell { display: flex; align-items: center; justify-content: center; font-size: 44px; }
   .crown { color: white; opacity: 0.85; }
@@ -21,10 +23,21 @@
   }
   .light { background: #c0392b; }
   .dark { background: #222; }
+  .cell.has-queen { cursor: grab; }
+  .cell.lifted > span { opacity: 0.25; }          /* the queen being dragged, left behind */
+  .cell.ok { box-shadow: inset 0 0 0 4px #5dcaa5; }
+  .cell.bad { box-shadow: inset 0 0 0 4px #f2a623; }
+  #ghost {                                         /* the queen that follows the pointer */
+    position: fixed; width: 50px; height: 50px; pointer-events: none; z-index: 10;
+    display: none; align-items: center; justify-content: center; font-size: 44px;
+    transform: translate(-50%, -50%) scale(1.1); filter: drop-shadow(0 4px 6px rgba(0,0,0,0.5));
+  }
+  body.dragging, body.dragging .cell { cursor: grabbing; }
   #help { font-size: 0.9em; line-height: 1.4; width: 410px; margin-top: 1rem; }
   #panel { display: flex; flex-direction: column; gap: 0.5rem; width: 320px; }
   textarea { height: 120px; font-family: monospace; }
   pre { background: #f4f4f4; padding: 0.5rem; margin: 0; }
+  #record { max-height: 200px; overflow: auto; }
   #msg { min-height: 1.2em; }
   #seedrow { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
 </style>
@@ -38,13 +51,19 @@
     <div id="help">
       <b>Goal:</b> move the queens so that no two attack each other
       (no two share a row, column or diagonal).<br><br>
+      <b>Seeds</b><br>
+      0: 8&times;8 board, all queens on the diagonal.<br>
+      100: small 4&times;4 board with 4 queens, all on the diagonal.<br>
+      Any other seed: 8&times;8 board, one queen in each column at a random row. The same seed always gives the same board.<br>
+      Type a seed and click Reset to start that board.<br><br>
       <b>How to move</b><br>
-      Type one move per line as <code>QUEEN DIRECTION STEPS</code>, e.g. <code>1 R 2</code>.<br>
+      Drag a queen up, down, left or right and drop it on an empty square.<br>
+      Or type one move per line as <code>QUEEN DIRECTION STEPS</code>, e.g. <code>1 R 2</code>, and click Move.<br>
       QUEEN is the number shown on the queen.<br>
       DIRECTION is <code>R</code> (right), <code>L</code> (left), <code>U</code> (up) or <code>D</code> (down).<br>
       STEPS is how many cells to move (<code>1</code>, <code>2</code>, ...).<br>
       A queen can't move off the board, onto another queen, or past another queen.<br>
-      Click Run to play the moves. Reset restores the starting board.
+      Every move you make is added to the record of actions. Reset restores the starting board and clears the record.
     </div>
   </div>
 
@@ -54,17 +73,21 @@
       <button id="reset">Reset</button>
     </div>
     <label>Moves</label>
-    <textarea id="moves"></textarea>
-    <button id="run">Run</button>
+    <textarea id="moves" placeholder="e.g.&#10;1 R 2&#10;3 D 1"></textarea>
+    <button id="run">Move</button>
     <div id="msg"></div>
     <label>State</label>
     <pre id="state"></pre>
+    <label>Record of actions</label>
+    <pre id="record"></pre>
   </div>
 </div>
+<div id="ghost"><span class="crown">♛</span><span class="num"></span></div>
 
 <script>
 let N = 8; // board is N x N, with N queens
 let queens = []; // (row, col) of each queen, one per column
+let record = []; // every move made since the last reset, e.g. "1 R 2"
 
 // seeded random number generator (string hash + mulberry32)
 function makeRng(seed) {
@@ -88,14 +111,15 @@ function reset() {
     const r = seed === "0" || seed === "100" ? c : Math.floor(rand() * N); // seeds 0 and 100: diagonal
     queens.push([r, c]);
   }
+  record = [];
   render();
   showMsg("");
 }
 
 const DIRS = { U: [-1, 0], D: [1, 0], L: [0, -1], R: [0, 1] };
 
-// move queen q (1-8) `steps` cells; returns an error string, or nothing if it worked
-function move(q, d, steps) {
+// check a move without making it; returns an error string, or nothing if it's allowed
+function check(q, d, steps) {
   const i = Number(q) - 1;
   if (!(i >= 0 && i < N && /^\d+$/.test(q))) return `no queen "${q}" (use 1 to ${N})`;
   if (!DIRS[d]) return `"${d}" isn't a direction (use U, D, L, R)`;
@@ -108,7 +132,15 @@ function move(q, d, steps) {
     if (r < 0 || r >= N || c < 0 || c >= N) return `queen ${q} would go off the board`;
     if (queens.some(([qr, qc]) => qr === r && qc === c)) return `queen ${q} is blocked by another queen`;
   }
-  queens[i] = [r, c];
+}
+
+// move queen q (1-8) `steps` cells; returns an error string, or nothing if it worked
+function move(q, d, steps) {
+  const err = check(q, d, steps);
+  if (err) return err;
+  const [dr, dc] = DIRS[d], i = Number(q) - 1;
+  queens[i] = [queens[i][0] + dr * Number(steps), queens[i][1] + dc * Number(steps)];
+  record.push(`${Number(q)} ${d} ${Number(steps)}`);
 }
 
 // number of pairs of queens that attack each other
@@ -122,22 +154,34 @@ function attacks() {
   return count;
 }
 
+const plural = n => `${n} move${n === 1 ? "" : "s"}`;
+
+// after any move: say how many pairs still attack, or that it's solved
+function status() {
+  const a = attacks();
+  return a === 0 ? `Solved in ${plural(record.length)}!` : `${a} pair${a === 1 ? "" : "s"} still attack.`;
+}
+
+// play the typed moves from the current board. Lines that worked are taken out of
+// the box (they're in the record now); a bad line and everything after it stay.
 function run() {
-  const lines = document.getElementById("moves").value.split("\n");
+  const box = document.getElementById("moves");
+  const lines = box.value.split("\n");
   let count = 0;
   for (let i = 0; i < lines.length; i++) {
     const parts = lines[i].trim().toUpperCase().split(/\s+/);
     if (parts[0] === "") continue;
     const err = parts.length !== 3 ? "expected three parts, like 1 R 2" : move(...parts);
     if (err) {
+      box.value = lines.slice(i).join("\n");
       render();
-      return showMsg(`Line ${i + 1}: ${err}. Stopped after ${count} moves.`);
+      return showMsg(`"${lines[i].trim()}": ${err}. Stopped after ${plural(count)}.`);
     }
     count++;
   }
+  box.value = "";
   render();
-  const a = attacks();
-  showMsg(a === 0 ? `Solved in ${count} moves!` : `Done: ${count} moves. ${a} pairs still attack.`);
+  showMsg(`Done: ${plural(count)}. ${status()}`);
 }
 
 function showMsg(text) {
@@ -153,14 +197,88 @@ function render() {
     for (let c = 0; c < N; c++) {
       const el = document.createElement("div");
       el.className = "cell " + ((r + c) % 2 ? "dark" : "light");
+      el.dataset.r = r; el.dataset.c = c;
       const i = queens.findIndex(([qr, qc]) => qr === r && qc === c);
-      if (i >= 0) el.innerHTML = `<span class="crown">♛</span><span class="num">${i + 1}</span>`;
+      if (i >= 0) {
+        el.classList.add("has-queen");
+        el.dataset.q = i + 1;
+        el.innerHTML = `<span class="crown">♛</span><span class="num">${i + 1}</span>`;
+      }
       board.appendChild(el);
     }
   }
   document.getElementById("state").textContent =
     queens.map(([r, c], i) => `${i + 1}: (${r},${c})`).join("\n");
+  const rec = document.getElementById("record");
+  rec.textContent = record.length ? record.map((m, i) => `${i + 1}. ${m}`).join("\n") : "(no actions yet)";
+  rec.scrollTop = rec.scrollHeight;
 }
+
+// ---------- drag and drop ----------
+const boardEl = document.getElementById("board"), ghost = document.getElementById("ghost");
+let drag = null;  // { q, from: cell element, over: cell element or null }
+
+// the move that dropping queen q on (r, c) means, as [q, dir, steps], or an error string
+function dropMove(q, r, c) {
+  const [qr, qc] = queens[q - 1];
+  if (r === qr && c === qc) return null;
+  if (r !== qr && c !== qc) return "queens move in a straight line: up, down, left or right";
+  const d = r < qr ? "U" : r > qr ? "D" : c < qc ? "L" : "R";
+  const steps = Math.abs(r - qr) + Math.abs(c - qc);
+  return check(String(q), d, String(steps)) || [String(q), d, String(steps)];
+}
+
+function cellAt(e) {
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  return el && el.closest ? el.closest("#board .cell") : null;
+}
+
+boardEl.addEventListener("pointerdown", e => {
+  const cell = e.target.closest(".cell.has-queen");
+  if (!cell) return;
+  e.preventDefault();
+  drag = { q: Number(cell.dataset.q), from: cell, over: null };
+  cell.classList.add("lifted");
+  ghost.querySelector(".num").textContent = drag.q;
+  ghost.style.display = "flex";
+  ghost.style.left = e.clientX + "px"; ghost.style.top = e.clientY + "px";
+  document.body.classList.add("dragging");
+  boardEl.setPointerCapture(e.pointerId);
+  showMsg("");
+});
+
+boardEl.addEventListener("pointermove", e => {
+  if (!drag) return;
+  ghost.style.left = e.clientX + "px"; ghost.style.top = e.clientY + "px";
+  const cell = cellAt(e);
+  if (cell === drag.over) return;
+  if (drag.over) drag.over.classList.remove("ok", "bad");
+  drag.over = cell;
+  if (cell && cell !== drag.from) {
+    const m = dropMove(drag.q, Number(cell.dataset.r), Number(cell.dataset.c));
+    cell.classList.add(Array.isArray(m) ? "ok" : "bad");
+  }
+});
+
+function endDrag(e, cancelled) {
+  if (!drag) return;
+  const q = drag.q, cell = cancelled ? null : cellAt(e);
+  drag = null;
+  ghost.style.display = "none";
+  document.body.classList.remove("dragging");
+  const m = cell ? dropMove(q, Number(cell.dataset.r), Number(cell.dataset.c)) : null;
+  if (Array.isArray(m)) {
+    move(...m);
+    render();
+    showMsg(`Moved queen ${q}: ${m.slice(1).join(" ")}. ${status()}`);
+  } else {
+    render();  // dropped on its own square, off the board, or not allowed: put it back
+    if (typeof m === "string") showMsg(`Can't do that: ${m}.`);
+  }
+}
+
+boardEl.addEventListener("pointerup", e => endDrag(e, false));
+boardEl.addEventListener("pointercancel", e => endDrag(e, true));
 
 document.getElementById("run").onclick = run;
 document.getElementById("reset").onclick = reset;
