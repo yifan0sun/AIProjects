@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CSE 352: Artificial Intelligence — Exercises</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #eef1f6;
+      --surface: #ffffff;
+      --ink: #0b1526;
+      --ink-2: #3b4a63;
+      --muted: #6b7a92;
+      --navy: #0a1730;
+      --blue: #3d7bff;
+      --cyan: #3fd2ff;
+      --gold: #f2b84b;
+      --radius: 18px;
+      --display: "Outfit", ui-sans-serif, system-ui, sans-serif;
+      --body: "Inter", ui-sans-serif, system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--body);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ---------- Header (same look as the projects page) ---------- */
+    header {
+      position: relative;
+      overflow: hidden;
+      color: #fff;
+      background:
+        radial-gradient(900px 420px at 85% 10%, rgba(61, 123, 255, 0.35), transparent 60%),
+        radial-gradient(700px 380px at 5% 100%, rgba(63, 210, 255, 0.18), transparent 60%),
+        linear-gradient(160deg, #071022 0%, #0c1d3d 55%, #0a1730 100%);
+      padding-bottom: 4rem;
+    }
+
+    header::after {
+      content: "";
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, var(--gold) 20%, var(--gold) 80%, transparent);
+      opacity: 0.85;
+    }
+
+    .circuit { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0.55; }
+
+    .grid-overlay {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
+      background-size: 44px 44px;
+      mask-image: radial-gradient(ellipse at center, #000 30%, transparent 75%);
+      -webkit-mask-image: radial-gradient(ellipse at center, #000 30%, transparent 75%);
+      pointer-events: none;
+    }
+
+    .ghost-ai {
+      position: absolute;
+      right: 6%;
+      top: 50%;
+      transform: translateY(-38%);
+      font-family: var(--display);
+      font-weight: 800;
+      font-size: clamp(6rem, 13vw, 11rem);
+      line-height: 1;
+      letter-spacing: -0.04em;
+      color: transparent;
+      -webkit-text-stroke: 1.5px rgba(120, 170, 255, 0.22);
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .nav-bar {
+      position: relative;
+      z-index: 2;
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 0.8rem 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .nav-brand {
+      font-family: var(--display);
+      font-weight: 700;
+      font-size: 1.1rem;
+      color: #fff;
+      text-decoration: none;
+      letter-spacing: -0.01em;
+    }
+
+    .nav-back {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: #b4c3dc;
+      text-decoration: none;
+      padding: 0.3rem 0.8rem;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      transition: color 0.15s, background 0.15s, border-color 0.15s;
+    }
+
+    .nav-back:hover { color: #fff; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.3); }
+
+    .hero {
+      position: relative;
+      z-index: 2;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 1.25rem 1.5rem 0.5rem;
+      text-align: center;
+    }
+
+    .hero h1 {
+      font-family: var(--display);
+      font-size: clamp(1.4rem, 4.6vw, 3.4rem);
+      white-space: nowrap;
+      font-weight: 800;
+      line-height: 1.05;
+      letter-spacing: -0.035em;
+      margin-bottom: 1rem;
+    }
+
+    .hero h1 .grad {
+      background: linear-gradient(90deg, #ffffff 0%, #9cc3ff 55%, var(--cyan) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero-subtitle { font-family: var(--display); font-size: clamp(1.1rem, 2vw, 1.35rem); font-weight: 600; margin-bottom: 0.2rem; }
+    .hero-dept { font-size: 0.98rem; color: #93a3bf; margin-bottom: 0.9rem; }
+    .hero-desc { font-size: 1.05rem; color: #dbe5f5; max-width: 640px; margin: 0 auto; }
+
+    /* ---------- Cards ---------- */
+    main {
+      position: relative;
+      z-index: 3;
+      max-width: 1160px;
+      margin: -3rem auto 0;
+      padding: 0 1.5rem 5rem;
+    }
+
+    .demo-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, 340px);
+      justify-content: center;
+      gap: 1.5rem;
+    }
+
+    .card {
+      position: relative;
+      width: 340px;
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 14px 14px 18px;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid rgba(15, 30, 60, 0.06);
+      box-shadow:
+        0 1px 2px rgba(10, 23, 48, 0.06),
+        0 8px 20px rgba(10, 23, 48, 0.08),
+        0 24px 48px -12px rgba(10, 23, 48, 0.18);
+      transition: transform 0.25s cubic-bezier(.2,.8,.2,1), box-shadow 0.25s;
+    }
+
+    .card:hover {
+      transform: translateY(-6px);
+      box-shadow:
+        0 2px 4px rgba(10, 23, 48, 0.06),
+        0 14px 30px rgba(10, 23, 48, 0.12),
+        0 36px 64px -16px rgba(10, 23, 48, 0.3);
+    }
+
+    .card-preview {
+      position: relative;
+      width: 312px;
+      height: 204px;
+      margin-bottom: 14px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #f3f5f9;
+      box-shadow: inset 0 0 0 1px rgba(10, 23, 48, 0.06);
+    }
+
+    .card-preview svg.art {
+      width: 100%;
+      height: 100%;
+      display: block;
+      transition: transform 0.5s cubic-bezier(.2,.8,.2,1);
+    }
+
+    .card:hover .card-preview svg.art { transform: scale(1.04); }
+
+    .card-open {
+      position: absolute;
+      top: 8px; right: 8px;
+      width: 30px; height: 30px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 0.2s, transform 0.2s;
+    }
+
+    .card:hover .card-open { opacity: 1; transform: none; }
+
+    .card-tag {
+      align-self: flex-start;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--blue);
+      background: #eaf1ff;
+      padding: 0.15rem 0.6rem;
+      border-radius: 999px;
+      margin: 0 2px 0.45rem;
+    }
+
+    .card-title {
+      font-family: var(--display);
+      font-size: 1.2rem;
+      font-weight: 700;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+      margin: 0 2px 0.25rem;
+      transition: color 0.2s;
+    }
+
+    .card:hover .card-title { color: var(--blue); }
+
+    .card-desc { font-size: 0.88rem; color: var(--ink-2); line-height: 1.5; margin: 0 2px; }
+
+    .card-main { color: inherit; text-decoration: none; }
+
+    .card-main::after {            /* makes the whole card clickable */
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      border-radius: var(--radius);
+    }
+
+    footer { padding: 2rem 1.5rem 2.5rem; text-align: center; font-size: 0.85rem; color: var(--muted); }
+
+    @media (max-width: 640px) {
+      .ghost-ai { opacity: 0.5; right: -2rem; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="grid-overlay"></div>
+
+    <svg class="circuit" viewBox="0 0 1440 520" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="trace" x1="0" x2="1">
+          <stop offset="0" stop-color="#3fd2ff" stop-opacity="0" />
+          <stop offset="0.5" stop-color="#3fd2ff" stop-opacity="0.7" />
+          <stop offset="1" stop-color="#3d7bff" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <g fill="none" stroke="url(#trace)" stroke-width="1.2">
+        <path d="M0 120 H180 L220 160 H380" />
+        <path d="M0 330 H120 L170 280 H300 L330 250" />
+        <path d="M60 470 H260 L300 430 H420" />
+        <path d="M1440 90 H1260 L1220 130 H1080" />
+        <path d="M1440 260 H1320 L1280 300 H1150 L1120 330" />
+        <path d="M1440 430 H1200 L1160 470 H1010" />
+        <path d="M980 0 V60 L1020 100 V170" />
+        <path d="M460 0 V40 L420 80 V140" />
+      </g>
+      <g fill="#3fd2ff">
+        <circle cx="380" cy="160" r="3" /><circle cx="330" cy="250" r="3" />
+        <circle cx="420" cy="430" r="3" /><circle cx="1080" cy="130" r="3" />
+        <circle cx="1120" cy="330" r="3" /><circle cx="1010" cy="470" r="3" />
+        <circle cx="1020" cy="170" r="3" /><circle cx="420" cy="140" r="3" />
+      </g>
+    </svg>
+
+    <div class="ghost-ai" aria-hidden="true">AI</div>
+
+    <div class="nav-bar">
+      <a href="../index.html" class="nav-brand">CSE 352 · Fall 2026</a>
+      <a href="../index.html" class="nav-back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>Course website</a>
+    </div>
+
+    <div class="hero">
+      <h1><span class="grad">CSE 352: Artificial Intelligence</span></h1>
+      <p class="hero-subtitle">Exercises · Fall 2026</p>
+      <p class="hero-dept">Stony Brook University · Computer Science Department</p>
+      <p class="hero-desc">Puzzles and games to try the ideas from class: search, logic, planning and learning.</p>
+    </div>
+  </header>
+
+  <main>
+    <!-- Each card: data-art picks the picture drawn in the preview (see the script at the bottom).
+         To add a demo, copy one <div class="card"> block and change the link, tag, title and text. -->
+    <div class="demo-grid">
+
+      <div class="card" data-art="hanoi">
+        <div class="card-preview"><span class="card-open" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span></div>
+        <span class="card-tag">State-space search</span>
+        <h3 class="card-title"><a class="card-main" href="towersofhanoi.html">Tower of Hanoi</a></h3>
+        <p class="card-desc">Move three rings from the left pole to the right, never putting a bigger ring on a smaller one.</p>
+      </div>
+
+      <div class="card" data-art="slider">
+        <div class="card-preview"><span class="card-open" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span></div>
+        <span class="card-tag">Search</span>
+        <h3 class="card-title"><a class="card-main" href="slider_puzzle.html">Slider Puzzle</a></h3>
+        <p class="card-desc">Slide the cars out of the way to get the blue car out of the parking lot.</p>
+      </div>
+
+      <div class="card" data-art="queens">
+        <div class="card-preview"><span class="card-open" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span></div>
+        <span class="card-tag">Local search</span>
+        <h3 class="card-title"><a class="card-main" href="eight_queens.html">8 Queens</a></h3>
+        <p class="card-desc">Move the queens until no two share a row, column or diagonal.</p>
+      </div>
+
+      <div class="card" data-art="tictactoe">
+        <div class="card-preview"><span class="card-open" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span></div>
+        <span class="card-tag">Adversarial search</span>
+        <h3 class="card-title"><a class="card-main" href="tictactoe.html">Tic Tac Toe</a></h3>
+        <p class="card-desc">Play a random or perfect opponent by hand, or write a whole strategy and watch it play.</p>
+      </div>
+
+      <div class="card" data-art="sudoku">
+        <div class="card-preview"><span class="card-open" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span></div>
+        <span class="card-tag">Logic &amp; constraints</span>
+        <h3 class="card-title"><a class="card-main" href="sudoku_logic.html">Sudoku</a></h3>
+        <p class="card-desc">Fill in digits and rule out possibilities, on 4×4, 6×6 or 9×9 boards.</p>
+      </div>
+
+      <div class="card" data-art="robot">
+        <div class="card-preview"><span class="card-open" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span></div>
+        <span class="card-tag">Planning</span>
+        <h3 class="card-title"><a class="card-main" href="robot_cleaning_toilet.html">Cleaning Robot</a></h3>
+        <p class="card-desc">Plan the robot's actions, one rule at a time, to clean the toilet and close the lid.</p>
+      </div>
+
+      <div class="card" data-art="bandit">
+        <div class="card-preview"><span class="card-open" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span></div>
+        <span class="card-tag">Exploration vs. exploitation</span>
+        <h3 class="card-title"><a class="card-main" href="bandit.html">Multi-Armed Bandit</a></h3>
+        <p class="card-desc">Win as often as you can in 100 pulls of five slot machines, by hand or with a Python strategy.</p>
+      </div>
+
+      <div class="card" data-art="cliff">
+        <div class="card-preview"><span class="card-open" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span></div>
+        <span class="card-tag">Reinforcement learning</span>
+        <h3 class="card-title"><a class="card-main" href="cliffwalking.html">Cliff Walking</a></h3>
+        <p class="card-desc">Get past the fire to the goal, then write a policy or train a learning agent in Python.</p>
+      </div>
+
+    </div>
+  </main>
+
+  <footer>
+    CSE 352: Artificial Intelligence · Fall 2026 · Stony Brook University
+  </footer>
+
+  <script>
+    // Small preview pictures for the cards, drawn in SVG (no image files needed).
+    // Each one is 312 x 204, matching the preview box.
+    const ART = {
+      queens() {
+        const s = 22, x0 = 68, y0 = 14, sol = [0, 4, 7, 5, 2, 6, 1, 3];
+        let out = `<rect x="${x0 - 4}" y="${y0 - 4}" width="${8 * s + 8}" height="${8 * s + 8}" fill="#333"/>`;
+        for (let r = 0; r < 8; r++)
+          for (let c = 0; c < 8; c++)
+            out += `<rect x="${x0 + c * s}" y="${y0 + r * s}" width="${s}" height="${s}" fill="${(r + c) % 2 ? "#222" : "#c0392b"}"/>`;
+        sol.forEach((r, c) => out += `<text x="${x0 + c * s + s / 2}" y="${y0 + r * s + s / 2 + 7}" text-anchor="middle" font-size="19" fill="#fff" opacity="0.9">&#9819;</text>`);
+        return out;
+      },
+
+      slider() {
+        const s = 28, x0 = 72, y0 = 22;
+        const cars = [["#add8e6", 0, 0, "V", 2], ["#f5d742", 0, 1, "H", 3], ["#4caf50", 0, 4, "V", 2],
+                      ["#e8dcc0", 0, 5, "V", 2], ["#9b59b6", 2, 4, "H", 2], ["#3d6bff", 4, 3, "V", 2],
+                      ["#f39c12", 3, 0, "H", 2], ["#e74c3c", 3, 2, "V", 2], ["#90ee90", 4, 0, "V", 2],
+                      ["#ffb6c1", 4, 1, "V", 2], ["#d63fbf", 1, 1, "H", 3], ["#999", 4, 5, "V", 2]];
+        let out = `<rect x="${x0 - 6}" y="${y0 - 6}" width="${6 * s + 12}" height="${6 * s + 12}" fill="#2233cc"/>
+                   <rect x="${x0 - 2}" y="${y0 - 2}" width="${6 * s + 4}" height="${6 * s + 4}" fill="#bbb"/>
+                   <rect x="${x0 + 3 * s}" y="${y0 - 6}" width="${s}" height="4" fill="#f3f5f9"/>`;
+        for (let r = 0; r < 6; r++)
+          for (let c = 0; c < 6; c++)
+            out += `<rect x="${x0 + c * s + 1}" y="${y0 + r * s + 1}" width="${s - 2}" height="${s - 2}" fill="#ddd"/>`;
+        for (const [col, r, c, d, len] of cars) {
+          const w = d === "H" ? len * s : s, h = d === "V" ? len * s : s;
+          out += `<rect x="${x0 + c * s + 3}" y="${y0 + r * s + 3}" width="${w - 6}" height="${h - 6}" rx="3" fill="${col}" stroke="#222" stroke-width="1.5"/>`;
+        }
+        return out;
+      },
+
+      sudoku() {
+        const s = 20, x0 = 66, y0 = 12;
+        const g = ["53..7....", "6..195...", ".98....6.", "8...6...3", "4..8.3..1",
+                   "7...2...6", ".6....28.", "...419..5", "....8..79"];
+        let out = `<rect x="${x0}" y="${y0}" width="${9 * s}" height="${9 * s}" fill="#fff"/>`;
+        for (let r = 0; r < 9; r++)
+          for (let c = 0; c < 9; c++) {
+            const v = g[r][c];
+            if (v !== ".") out += `<rect x="${x0 + c * s}" y="${y0 + r * s}" width="${s}" height="${s}" fill="#f2f2f2"/>
+              <text x="${x0 + c * s + s / 2}" y="${y0 + r * s + 15}" text-anchor="middle" font-size="13" font-weight="bold" fill="#222" font-family="Inter, sans-serif">${v}</text>`;
+          }
+        for (let i = 0; i <= 9; i++) {
+          const w = i % 3 === 0 ? 2.5 : 0.8, col = i % 3 === 0 ? "#222" : "#bbb";
+          out += `<line x1="${x0 + i * s}" y1="${y0}" x2="${x0 + i * s}" y2="${y0 + 9 * s}" stroke="${col}" stroke-width="${w}"/>
+                  <line x1="${x0}" y1="${y0 + i * s}" x2="${x0 + 9 * s}" y2="${y0 + i * s}" stroke="${col}" stroke-width="${w}"/>`;
+        }
+        return out;
+      },
+
+      hanoi() {
+        const base = 160, colors = ["#85b7eb", "#5dcaa5", "#f2a623"];
+        let out = `<rect x="26" y="${base}" width="260" height="10" rx="3" fill="#8a6d3b"/>`;
+        [66, 156, 246].forEach(cx => out += `<rect x="${cx - 4}" y="56" width="8" height="${base - 56}" rx="3" fill="#8a6d3b"/>`);
+        // rings 3 and 2 on the left pole, ring 1 on the middle pole
+        [[3, 66, 0], [2, 66, 1], [1, 156, 0]].forEach(([r, cx, level]) => {
+          const w = 22 + 22 * r, y = base - (level + 1) * 22;
+          out += `<rect x="${cx - w / 2}" y="${y}" width="${w}" height="20" rx="7" fill="${colors[r - 1]}" stroke="#222" stroke-width="1.5"/>`;
+        });
+        return out;
+      },
+
+      bandit() {
+        const shows = ["1", "0", "1", "1", "0"];
+        let out = "";
+        for (let i = 0; i < 5; i++) {
+          const x = 22 + i * 56;
+          const win = shows[i] === "1";
+          out += `<rect x="${x}" y="48" width="44" height="96" rx="8" fill="#f4f4f4" stroke="#333" stroke-width="2.5"/>
+            <text x="${x + 22}" y="66" text-anchor="middle" font-size="10" font-weight="bold" fill="#333" font-family="Inter, sans-serif">Arm ${i + 1}</text>
+            <rect x="${x + 8}" y="74" width="28" height="24" rx="4" fill="${win ? "#eaf3de" : "#fcebeb"}" stroke="#333" stroke-width="1.5"/>
+            <text x="${x + 22}" y="92" text-anchor="middle" font-size="15" font-weight="bold" fill="${win ? "#27500a" : "#a32d2d"}" font-family="Inter, sans-serif">${shows[i]}</text>
+            <rect x="${x + 8}" y="110" width="28" height="6" rx="3" fill="#ddd"/>
+            <rect x="${x + 8}" y="110" width="${[20, 8, 24, 16, 6][i]}" height="6" rx="3" fill="#378add"/>
+            <rect x="${x + 46}" y="58" width="4" height="30" rx="2" fill="#555"/>
+            <circle cx="${x + 48}" cy="56" r="5" fill="#e24b4a"/>`;
+        }
+        return out;
+      },
+
+      tictactoe() {
+        const s = 52, x0 = 78, y0 = 24, b = "XO.OX...X";
+        let out = `<rect x="${x0}" y="${y0}" width="${3 * s}" height="${3 * s}" fill="#333"/>`;
+        for (let i = 0; i < 9; i++) {
+          const r = Math.floor(i / 3), c = i % 3, x = x0 + c * s, y = y0 + r * s;
+          out += `<rect x="${x + 2}" y="${y + 2}" width="${s - 4}" height="${s - 4}" fill="#fff"/>`;
+          if (b[i] !== ".") out += `<text x="${x + s / 2}" y="${y + s / 2 + 13}" text-anchor="middle" font-size="36" font-weight="bold" fill="${b[i] === "X" ? "#c0392b" : "#2233cc"}" font-family="Inter, sans-serif">${b[i]}</text>`;
+        }
+        return out;
+      },
+
+      robot() {
+        const s = 25, x0 = 69, y0 = 14;
+        let out = "";
+        for (let r = 0; r < 7; r++)
+          for (let c = 0; c < 7; c++)
+            out += `<rect x="${x0 + c * s}" y="${y0 + r * s}" width="${s}" height="${s}" fill="#fafafa" stroke="#ddd"/>`;
+        const wall = (x1, y1, x2, y2) => `<line x1="${x0 + x1 * s}" y1="${y0 + y1 * s}" x2="${x0 + x2 * s}" y2="${y0 + y2 * s}" stroke="#333" stroke-width="4" stroke-linecap="round"/>`;
+        out += wall(1, 1, 1, 3) + wall(1, 4, 1, 6) + wall(1, 1, 3, 1) + wall(4, 1, 6, 1) + wall(1, 6, 3, 6) + wall(4, 6, 6, 6)
+             + wall(6, 1, 6, 3) + wall(6, 4, 6, 6) + wall(3, 3, 4, 3) + wall(3, 3, 3, 4) + wall(4, 2, 4, 3);
+        out += `<rect x="${x0}" y="${y0}" width="${7 * s}" height="${7 * s}" fill="none" stroke="#333" stroke-width="4"/>`;
+        // toilet at g4
+        const tx = x0 + 6 * s + s / 2, ty = y0 + 3 * s + s / 2;
+        out += `<rect x="${tx + 2}" y="${ty - 11}" width="7" height="9" rx="1.5" fill="#fff" stroke="#222" stroke-width="1"/>
+                <ellipse cx="${tx}" cy="${ty + 1}" rx="8" ry="4.5" fill="#ddd" stroke="#222" stroke-width="1"/>
+                <path d="M${tx - 7} ${ty + 3} L${tx - 5} ${ty + 10} L${tx + 5} ${ty + 10} L${tx + 7} ${ty + 3}" fill="#fff" stroke="#222" stroke-width="1"/>`;
+        // brush at d7
+        const bx = x0 + 3 * s + s / 2, by = y0 + 6 * s + s / 2;
+        out += `<rect x="${bx - 1.5}" y="${by - 10}" width="3" height="14" fill="#555"/>
+                <ellipse cx="${bx}" cy="${by + 5}" rx="6" ry="3.5" fill="#5dcaa5" stroke="#222" stroke-width="1"/>`;
+        // robot at a4
+        const rx = x0 + s / 2, ry = y0 + 3 * s + s / 2;
+        out += `<rect x="${rx - 9}" y="${ry - 8}" width="18" height="15" rx="3" fill="#cfcfcf" stroke="#222" stroke-width="1.2"/>
+                <circle cx="${rx - 4}" cy="${ry - 2}" r="2" fill="#222"/><circle cx="${rx + 4}" cy="${ry - 2}" r="2" fill="#222"/>
+                <line x1="${rx}" y1="${ry - 8}" x2="${rx}" y2="${ry - 12}" stroke="#222" stroke-width="1.2"/>
+                <circle cx="${rx}" cy="${ry - 13}" r="1.8" fill="#e24b4a"/>`;
+        return out;
+      },
+
+      cliff() {
+        const s = 22, x0 = 24, y0 = 56;
+        let out = `<rect x="${x0 - 3}" y="${y0 - 3}" width="${12 * s + 6}" height="${4 * s + 6}" fill="#333"/>`;
+        for (let r = 0; r < 4; r++)
+          for (let c = 0; c < 12; c++) {
+            const cliff = r === 3 && c > 0 && c < 11;
+            out += `<rect x="${x0 + c * s}" y="${y0 + r * s}" width="${s}" height="${s}" fill="${cliff ? "url(#fire)" : (r + c) % 2 ? "#aaa69c" : "#bdb9b0"}" stroke="${cliff ? "#7a2a10" : "#a19d94"}" stroke-width="0.6"/>`;
+          }
+        // the safe path: up, along the top of the cliff, down to the goal
+        const pts = [[3, 0], [2, 0], [2, 11], [3, 11]].map(([r, c]) => `${x0 + c * s + s / 2},${y0 + r * s + s / 2}`).join(" ");
+        out += `<polyline points="${pts}" fill="none" stroke="#0c447c" stroke-width="3" stroke-dasharray="5 4" stroke-linecap="round" stroke-linejoin="round"/>`;
+        const person = (c, shirt) => {
+          const x = x0 + c * s + s / 2, y = y0 + 3 * s;
+          return `<circle cx="${x}" cy="${y - 15}" r="3.2" fill="#f1c6a0" stroke="#3a2a20" stroke-width="0.8"/>
+                  <path d="M${x - 4} ${y - 11} L${x + 4} ${y - 11} L${x + 3.5} ${y - 4} L${x - 3.5} ${y - 4} Z" fill="${shirt}" stroke="#222" stroke-width="0.8"/>
+                  <path d="M${x - 2} ${y - 4} L${x - 2.3} ${y - 1} M${x + 2} ${y - 4} L${x + 2.3} ${y - 1}" stroke="#2c2c2a" stroke-width="1.6" stroke-linecap="round"/>`;
+        };
+        out += person(0, "#378add") + person(11, "#d4537e");
+        out += `<defs><linearGradient id="fire" x1="0" y1="1" x2="0" y2="0">
+                  <stop offset="0" stop-color="#5a1206"/><stop offset="0.4" stop-color="#b8320f"/>
+                  <stop offset="0.75" stop-color="#ec6a1c"/><stop offset="1" stop-color="#f6b13a"/></linearGradient></defs>`;
+        return out;
+      },
+    };
+
+    document.querySelectorAll(".card[data-art]").forEach(card => {
+      const draw = ART[card.dataset.art];
+      if (!draw) return;
+      const preview = card.querySelector(".card-preview");
+      preview.insertAdjacentHTML("afterbegin",
+        `<svg class="art" viewBox="0 0 312 204" aria-hidden="true">${draw()}</svg>`);
+    });
+
+    // Keep the page title on one line: shrink it if it would ever overflow
+    function fitTitle() {
+      const h = document.querySelector(".hero h1");
+      h.style.fontSize = "";
+      let size = parseFloat(getComputedStyle(h).fontSize);
+      const max = h.parentElement.clientWidth - 8;
+      while (h.scrollWidth > max && size > 12) {
+        size -= 1;
+        h.style.fontSize = size + "px";
+      }
+    }
+    fitTitle();
+    window.addEventListener("resize", fitTitle);
+    if (document.fonts) document.fonts.ready.then(fitTitle);
+  </script>
+</body>
+</html>
