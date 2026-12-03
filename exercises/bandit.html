@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Multi-Armed Bandit</title>
+<style>
+  body { font-family: sans-serif; padding: 2rem; max-width: 1000px; }
+  #machines { display: flex; gap: 40px; margin-bottom: 1.5rem; padding-right: 24px; }
+  .machine { flex: 1; border: 3px solid #333; border-radius: 14px 14px 6px 6px; background: #f4f4f4;
+             display: flex; flex-direction: column; align-items: center; padding: 12px 6px;
+             position: relative; cursor: pointer; user-select: none; }
+  .machine:hover { background: #ececec; }
+  .machine h3 { margin: 0 0 8px; font-size: 18px; }
+  .window { width: 74px; height: 50px; border: 2px solid #333; border-radius: 6px; background: #fff;
+            display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: bold; }
+  .window.win { color: #27500a; background: #eaf3de; }
+  .window.lose { color: #a32d2d; background: #fcebeb; }
+  .window.spin { color: #999; background: #f0f0f0; }
+  .lever { position: absolute; right: -18px; top: 22px; width: 8px; height: 54px; background: #555;
+           border-radius: 4px; transform-origin: bottom center; transition: transform 0.12s; }
+  .lever::before { content: ""; position: absolute; top: -12px; left: -6px; width: 20px; height: 20px;
+                   border-radius: 50%; background: #e24b4a; }
+  .lever.down { transform: scaleY(-0.7) translateY(-20px); }
+  .stats { font-size: 13px; margin-top: 10px; line-height: 1.5; text-align: center; }
+  .bar { width: 74px; height: 8px; background: #ddd; border-radius: 4px; margin-top: 4px; overflow: hidden; }
+  .bar div { height: 100%; background: #378add; transition: width 0.2s; }
+  .pullbtn { margin-top: 8px; width: 74px; padding: 5px; font-size: 14px; cursor: pointer; }
+  .truth { font-size: 13px; margin-top: 6px; color: #854f0b; min-height: 1.2em; }
+  #bottom { display: flex; gap: 2rem; align-items: flex-start; }
+  #panel { flex: 1; }
+  #summary { display: flex; gap: 2rem; font-size: 15px; margin: 0.8rem 0; }
+  #summary b { font-size: 22px; }
+  #seedrow { display: flex; gap: 0.5rem; align-items: center; }
+  #msg { min-height: 1.2em; margin: 0.5rem 0; }
+  #msg.err { color: #a32d2d; }
+  #msg.win { color: #27500a; font-weight: bold; }
+  #help { font-size: 0.9em; line-height: 1.4; }
+  #textside { flex: 1; display: flex; flex-direction: column; }
+  #log { height: 300px; font-family: monospace; width: 100%; box-sizing: border-box; }
+  #entry { display: flex; gap: 0.4rem; }
+  #entry input { flex: 1; font-family: monospace; padding: 4px; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { flex: 1; padding: 6px; border: 1px solid #999; background: #eee; cursor: pointer; }
+  .tabs button.on { background: #fff; border-bottom-color: #fff; font-weight: bold; }
+  .tab { border: 1px solid #999; border-top: none; padding: 10px; display: flex; flex-direction: column; gap: 0.4rem; }
+  #code { height: 260px; font-family: monospace; font-size: 13px; width: 100%; box-sizing: border-box; tab-size: 4; }
+  #stratrow { display: flex; gap: 0.4rem; align-items: center; }
+  .note { color: #666; font-size: 0.85em; min-height: 1.2em; }
+</style>
+</head>
+<body>
+
+<div id="machines"></div>
+
+<div id="bottom">
+  <div id="panel">
+    <div id="seedrow">
+      <label>Seed <input id="seed" value="0" size="6"></label>
+      <button id="reset">Reset</button>
+      <button id="reveal">Reveal</button>
+    </div>
+    <div id="summary">
+      <div>Pulls used<br><b id="used">0</b> / <span id="budget"></span></div>
+      <div>Total reward<br><b id="total">0</b></div>
+    </div>
+    <div id="msg"></div>
+    <div id="help">
+      <b>Goal:</b> win as many times as possible in 100 pulls.<br><br>
+      Each arm pays 1 (win) or 0 (lose). Each arm has its own hidden win probability, which never changes.
+      You don't know the probabilities: you have to learn them by pulling, while also trying to win.<br><br>
+      <b>How to play</b><br>
+      Click a machine's Pull button (or anywhere on the machine, or press 1&ndash;5) to pull its arm. Or type arm numbers in the box under the pulls,
+      e.g. <code>3</code> or <code>1 2 3 4 5</code>, and click Pull.
+      Every pull is written to the Pulls box as <code>arm reward</code>.<br><br>
+      <b>Strategy tab</b><br>
+      Write a Python function <code>strategy(wins, losses)</code> that gets two lists (the wins and losses of each arm so far)
+      and returns the arm to pull next. Click Pull once to try it, or Run to 100 to let it play the rest of the game.<br><br>
+      Reveal shows the true probabilities, and how much you lost by not always pulling the best arm (your regret).
+    </div>
+  </div>
+
+  <div id="textside">
+    <div class="tabs">
+      <button id="tab-pulls" class="on">Pulls</button>
+      <button id="tab-strat">Strategy</button>
+    </div>
+    <div class="tab" id="pane-pulls">
+      <label>Pulls (arm reward)</label>
+      <textarea id="log" readonly></textarea>
+      <div id="entry">
+        <input id="arms" placeholder="arm numbers, e.g. 3 or 1 2 3">
+        <button id="pull">Pull</button>
+      </div>
+    </div>
+    <div class="tab" id="pane-strat" style="display:none">
+      <label>Your strategy (Python)</label>
+      <textarea id="code" spellcheck="false"></textarea>
+      <div id="stratrow">
+        <button id="once">Pull once</button>
+        <button id="all">Run to 100</button>
+        <button id="stop">Stop</button>
+        <label><input type="checkbox" id="fast" checked> fast</label>
+      </div>
+      <div id="pystatus" class="note"></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<script>
+const K = 5, BUDGET = 100;
+const pullMs = () => (fastMode ? 25 : 250);
+let fastMode = false;
+let probs = [], rand = null, pulls = [], wins = [], history = [], revealed = false;
+let queue = [], busy = false;
+
+// seeded random number generator (string hash + mulberry32)
+function makeRng(seed) {
+  let a = 0;
+  for (const ch of seed) a = (Math.imul(31, a) + ch.charCodeAt(0)) | 0;
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function buildMachines() {
+  const box = document.getElementById("machines");
+  box.innerHTML = "";
+  for (let i = 1; i <= K; i++) {
+    const m = document.createElement("div");
+    m.className = "machine"; m.id = `m${i}`;
+    m.innerHTML = `<div class="lever" id="lever${i}"></div><h3>Arm ${i}</h3>
+      <div class="window" id="win${i}">&ndash;</div>
+      <div class="stats" id="stats${i}"></div><div class="bar"><div id="bar${i}" style="width:0%"></div></div>
+      <div class="truth" id="truth${i}"></div>
+      <button class="pullbtn">Pull</button>`;
+    m.onclick = () => request([i]);
+    box.appendChild(m);
+  }
+}
+
+function reset() {
+  const seed = document.getElementById("seed").value.trim() || "0";
+  document.getElementById("seed").value = seed;
+  const setup = makeRng("probs:" + seed);
+  probs = Array.from({ length: K }, () => Math.round((0.1 + 0.8 * setup()) * 100) / 100);
+  rand = makeRng("pulls:" + seed);
+  pulls = Array(K).fill(0); wins = Array(K).fill(0); history = [];
+  revealed = false; queue = []; busy = false; fastMode = false;
+  for (let i = 1; i <= K; i++) {
+    const w = document.getElementById(`win${i}`);
+    w.className = "window"; w.innerHTML = "&ndash;";
+  }
+  render();
+  showMsg("");
+}
+
+// add pulls to the queue and play them one at a time
+function request(arms) {
+  for (const a of arms) {
+    if (a !== "S" && !(a >= 1 && a <= K)) return showMsg(`"${a}" isn't an arm (use 1..${K})`, true);
+  }
+  queue.push(...arms);
+  if (!busy) next();
+}
+
+function next() {
+  if (queue.length === 0) { busy = false; fastMode = false; return; }
+  if (history.length >= BUDGET) {
+    queue = []; busy = false; fastMode = false;
+    return showMsg(`Out of pulls! ${BUDGET} pulls, ${total()} wins.`, false, true);
+  }
+  busy = true;
+  let a = queue.shift();
+  if (a === "S") {  // ask the Python strategy which arm to pull
+    a = askStrategy();
+    if (a === null) { queue = []; busy = false; fastMode = false; return; }
+  }
+  const lever = document.getElementById(`lever${a}`), win = document.getElementById(`win${a}`);
+  lever.classList.add("down");
+  win.className = "window spin"; win.textContent = "?";
+  setTimeout(() => {
+    lever.classList.remove("down");
+    const r = rand() < probs[a - 1] ? 1 : 0;
+    pulls[a - 1]++; wins[a - 1] += r; history.push([a, r]);
+    win.className = "window " + (r ? "win" : "lose"); win.textContent = r;
+    render();
+    if (history.length === BUDGET) showMsg(`Done! ${BUDGET} pulls, ${total()} wins.`, false, true);
+    else showMsg(`Pulled arm ${a}: ${r ? "win" : "lose"}.`);
+    setTimeout(next, fastMode ? 10 : 60);
+  }, pullMs());
+}
+
+const total = () => wins.reduce((s, x) => s + x, 0);
+
+function render() {
+  for (let i = 1; i <= K; i++) {
+    const n = pulls[i - 1], w = wins[i - 1];
+    document.getElementById(`stats${i}`).innerHTML =
+      `pulls: ${n}<br>wins: ${w}<br>avg: ${n ? (w / n).toFixed(2) : "&ndash;"}`;
+    document.getElementById(`bar${i}`).style.width = n ? `${100 * w / n}%` : "0%";
+    document.getElementById(`truth${i}`).textContent = revealed ? `true p = ${probs[i - 1].toFixed(2)}` : "";
+  }
+  document.getElementById("used").textContent = history.length;
+  document.getElementById("budget").textContent = BUDGET;
+  document.getElementById("total").textContent = total();
+  const log = document.getElementById("log");
+  log.value = history.map(([a, r]) => `${a} ${r}`).join("\n");
+  log.scrollTop = log.scrollHeight;
+}
+
+function reveal() {
+  revealed = true;
+  render();
+  const best = Math.max(...probs), n = history.length;
+  const expected = history.reduce((s, [a]) => s + probs[a - 1], 0);
+  showMsg(`Best arm: ${probs.indexOf(best) + 1} (p = ${best.toFixed(2)}). ` +
+          `Always pulling it would average ${(best * n).toFixed(1)} wins in ${n} pulls; ` +
+          `your choices average ${expected.toFixed(1)}. Regret = ${(best * n - expected).toFixed(1)}.`);
+}
+
+function showMsg(text, err, win) {
+  const m = document.getElementById("msg");
+  m.textContent = text;
+  m.className = err ? "err" : win ? "win" : "";
+}
+
+function pullFromBox() {
+  const input = document.getElementById("arms");
+  const arms = (input.value.match(/\S+/g) || []).map(Number);
+  if (arms.length === 0) return;
+  input.value = "";
+  request(arms);
+}
+
+
+// ---------- Python strategies (runs in the browser with Pyodide) ----------
+const EXAMPLE = `def strategy(wins, losses):
+    """
+    Decide which arm to pull next.
+
+    Arguments:
+        wins   -- list of 5 ints: wins[i] is how many times arm i+1 has paid 1 so far
+        losses -- list of 5 ints: losses[i] is how many times arm i+1 has paid 0 so far
+
+    Returns:
+        an int from 1 to 5: the arm to pull next
+    """
+    pass
+`;
+let pyodide = null, pyLoading = null, stratFn = null;
+
+function pyStatus(t) { document.getElementById("pystatus").textContent = t; }
+
+async function loadPython() {
+  if (pyodide) return pyodide;
+  if (!pyLoading) {
+    pyStatus("Loading Python (a few seconds the first time)...");
+    pyLoading = loadPyodide().then(p => { pyodide = p; pyStatus("Python ready."); return p; })
+      .catch(e => { pyLoading = null; pyStatus("Couldn't load Python: " + e); throw e; });
+  }
+  return pyLoading;
+}
+
+// define strategy() from the code box; returns true if it worked
+async function compile() {
+  try { await loadPython(); } catch (e) { return false; }
+  try {
+    const ns = pyodide.globals.get("dict")();  // fresh namespace, so old code doesn't linger
+    pyodide.runPython(document.getElementById("code").value, { globals: ns });
+    stratFn = ns.get("strategy");
+    if (!stratFn) { showMsg("Your code needs a function called strategy(wins, losses).", true); return false; }
+    return true;
+  } catch (e) {
+    showMsg("Python error: " + lastLine(e), true);
+    return false;
+  }
+}
+
+function lastLine(e) {
+  const lines = String(e.message || e).trim().split("\n");
+  return lines[lines.length - 1];
+}
+
+// call strategy(wins, losses); returns an arm number, or null after showing an error
+function askStrategy() {
+  const losses = pulls.map((n, i) => n - wins[i]);
+  let a;
+  try {
+    const w = pyodide.toPy(wins.slice()), l = pyodide.toPy(losses);
+    a = stratFn(w, l);
+    w.destroy(); l.destroy();
+  } catch (e) {
+    showMsg("Python error: " + lastLine(e), true);
+    return null;
+  }
+  if (!(Number.isInteger(a) && a >= 1 && a <= K)) {
+    showMsg(`strategy returned ${a === undefined ? "None" : a}, but it must return an arm number 1..${K}.`, true);
+    return null;
+  }
+  return a;
+}
+
+async function runStrategy(n) {
+  if (!(await compile())) return;
+  const left = BUDGET - history.length - queue.length;
+  if (left <= 0) return showMsg(`Out of pulls! Reset to start again.`, true);
+  fastMode = n > 1 && document.getElementById("fast").checked;
+  request(Array(Math.min(n, left)).fill("S"));
+}
+
+function showTab(which) {
+  document.getElementById("pane-pulls").style.display = which === "pulls" ? "" : "none";
+  document.getElementById("pane-strat").style.display = which === "strat" ? "" : "none";
+  document.getElementById("tab-pulls").className = which === "pulls" ? "on" : "";
+  document.getElementById("tab-strat").className = which === "strat" ? "on" : "";
+  if (which === "strat") loadPython().catch(() => {});
+}
+
+document.getElementById("code").value = EXAMPLE;
+document.getElementById("code").addEventListener("keydown", e => {  // Tab key inserts 4 spaces
+  if (e.key === "Tab") {
+    e.preventDefault();
+    const t = e.target, i = t.selectionStart;
+    t.value = t.value.slice(0, i) + "    " + t.value.slice(t.selectionEnd);
+    t.selectionStart = t.selectionEnd = i + 4;
+  }
+});
+document.getElementById("once").onclick = () => runStrategy(1);
+document.getElementById("all").onclick = () => runStrategy(BUDGET);
+document.getElementById("stop").onclick = () => { queue = []; showMsg("Stopped."); };
+document.getElementById("tab-pulls").onclick = () => showTab("pulls");
+document.getElementById("tab-strat").onclick = () => showTab("strat");
+
+document.getElementById("pull").onclick = pullFromBox;
+document.getElementById("arms").addEventListener("keydown", e => { if (e.key === "Enter") pullFromBox(); });
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if (/^[1-9]$/.test(e.key) && Number(e.key) <= K) request([Number(e.key)]);
+});
+document.getElementById("reset").onclick = reset;
+document.getElementById("reveal").onclick = reveal;
+buildMachines();
+reset();
+</script>
+
+</body>
+</html>

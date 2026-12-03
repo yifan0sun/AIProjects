@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sudoku</title>
+<style>
+  body { font-family: sans-serif; padding: 2rem; }
+  #top { display: flex; gap: 2rem; align-items: flex-start; }
+  #board { display: inline-grid; border: 3px solid #222; background: #fff; }
+  .cell {
+    width: 46px; height: 46px; box-sizing: border-box;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; border: 1px solid #bbb; color: #2233cc;
+  }
+  .cell.given { color: #222; font-weight: bold; background: #f2f2f2; }
+  .cell.conflict { background: #f7c1c1; }
+  .notes { display: grid; width: 100%; height: 100%; font-size: 11px; color: #c03030; }
+  .notes span { display: flex; align-items: center; justify-content: center; text-decoration: line-through; }
+  .cell.thick-r { border-right: 3px solid #222; }
+  .cell.thick-b { border-bottom: 3px solid #222; }
+  #panel { display: flex; flex-direction: column; gap: 0.5rem; width: 320px; }
+  textarea { height: 120px; font-family: monospace; }
+  pre { background: #f4f4f4; padding: 0.5rem; margin: 0; }
+  #msg { min-height: 1.2em; }
+  #help { font-size: 0.9em; line-height: 1.4; width: 360px; margin-top: 1rem; }
+  #seedrow { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+</style>
+</head>
+<body>
+
+<div id="top">
+  <div id="left">
+    <div id="board"></div>
+    <div id="help">
+      <b>Goal:</b> fill every empty cell so each row, column and box contains each digit exactly once.<br><br>
+      <b>Seeds</b><br>
+      0&ndash;99: 9&times;9 (3&times;3 boxes)<br>
+      100&ndash;199: 6&times;6 (2&times;3 boxes)<br>
+      200&ndash;299: 4&times;4 (2&times;2 boxes)<br>
+      Seeds ending in 90&ndash;99 are nearly finished: 90 leaves 10 empty cells, 91 leaves 9, &hellip;, 99 leaves 1.<br><br>
+      <b>How to move</b><br>
+      Type one move per line as <code>ROW COL VALUE</code>. Rows and columns start at 0.<br>
+      <code>0 2 5</code>: put 5 in (0,2).<br>
+      <code>0 2 -5</code>: rule out 5 for (0,2) (shown small and crossed out).<br>
+      <code>0 2 0</code>: clear (0,2), both its value and what was ruled out.<br>
+      You can't change a given, place a digit that already appears in the same row, column or box, place a digit you ruled out, or rule out the digit that's in the cell.<br>
+      A cell turns red when all its digits are ruled out (a contradiction).<br><br>
+      <b>State</b><br>
+      One token per cell: a digit if the value is known, <code>-37</code> if 3 and 7 are ruled out, <code>.</code> if nothing is known.<br>
+      Click Run to play the moves. Reset restores the starting board.
+    </div>
+  </div>
+
+  <div id="panel">
+    <div id="seedrow">
+      <label>Seed <input id="seed" value="0"></label>
+      <button id="reset">Reset</button>
+    </div>
+    <label>Moves</label>
+    <textarea id="moves"></textarea>
+    <button id="run">Run</button>
+    <div id="msg"></div>
+    <label>State</label>
+    <pre id="state"></pre>
+  </div>
+</div>
+
+<script>
+let N = 9;           // board is N x N
+let BR = 3, BC = 3;  // each box is BR rows by BC columns
+let grid = [];       // grid[r][c] = 0 (empty) or 1..N
+let given = [];      // given[r][c] = true if part of the puzzle
+let out = [];        // out[r][c] = Set of values ruled out for (r, c)
+// In DPLL terms, with one symbol X(r,c,v) per cell and value:
+//   grid[r][c] === v      ->  X(r,c,v) = true
+//   out[r][c].has(v)      ->  X(r,c,v) = false
+//   otherwise             ->  X(r,c,v) unassigned
+
+// seeded random number generator (string hash + mulberry32)
+function makeRng(seed) {
+  let a = 0;
+  for (const ch of seed) a = (Math.imul(31, a) + ch.charCodeAt(0)) | 0;
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffle(arr, rand) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+// can value v go in (r, c) without repeating in its row, column or box?
+function allowed(g, r, c, v) {
+  for (let i = 0; i < N; i++) {
+    if (i !== c && g[r][i] === v) return false;
+    if (i !== r && g[i][c] === v) return false;
+  }
+  const r0 = Math.floor(r / BR) * BR, c0 = Math.floor(c / BC) * BC;
+  for (let i = r0; i < r0 + BR; i++)
+    for (let j = c0; j < c0 + BC; j++)
+      if ((i !== r || j !== c) && g[i][j] === v) return false;
+  return true;
+}
+
+// backtracking: count solutions up to `limit` (fills g with the first one if
+// fill is true). Picks the empty cell with the fewest options first.
+function solve(g, limit, rand, fill) {
+  let best = null, bestOpts = null;
+  for (let r = 0; r < N; r++)
+    for (let c = 0; c < N; c++)
+      if (g[r][c] === 0) {
+        const opts = [];
+        for (let v = 1; v <= N; v++) if (allowed(g, r, c, v)) opts.push(v);
+        if (best === null || opts.length < bestOpts.length) { best = [r, c]; bestOpts = opts; }
+      }
+  if (best === null) return 1;  // no empty cells: solved
+  const [r, c] = best;
+  if (rand) shuffle(bestOpts, rand);
+  let count = 0;
+  for (const v of bestOpts) {
+    g[r][c] = v;
+    count += solve(g, limit - count, rand, fill);
+    if (count >= limit) { if (!fill) g[r][c] = 0; return count; }
+  }
+  g[r][c] = 0;
+  return count;
+}
+
+// Random puzzle with exactly one solution:
+// 1. fill an empty grid with a random complete solution,
+// 2. try removing cells in random order, keeping a removal only if
+//    the puzzle still has exactly one solution.
+// If `blanks` is given, stop once that many cells are empty (start over
+// with a new solution if it can't get there with one solution).
+function randomPuzzle(seed, blanks = Infinity) {
+  const rand = makeRng(seed);
+  while (true) {
+    const full = Array.from({ length: N }, () => Array(N).fill(0));
+    solve(full, 1, rand, true);
+    const g = full.map(row => row.slice());
+    const order = shuffle([...Array(N * N).keys()], rand);
+    let removed = 0;
+    for (const k of order) {
+      if (removed >= blanks) break;
+      const r = Math.floor(k / N), c = k % N, v = g[r][c];
+      g[r][c] = 0;
+      if (solve(g.map(row => row.slice()), 2, null, false) !== 1) g[r][c] = v;
+      else removed++;
+    }
+    if (blanks === Infinity || removed === blanks) return g;
+  }
+}
+
+// v > 0: place v at (r, c); v < 0: rule out -v; v = 0: clear the cell.
+// returns an error string, or nothing if it worked
+function move(rs, cs, vs) {
+  if (!/^\d+$/.test(rs) || !/^\d+$/.test(cs) || !/^-?\d+$/.test(vs)) return "row and col must be numbers, value a number or -number";
+  const r = Number(rs), c = Number(cs), v = Number(vs);
+  if (r >= N || c >= N) return `(${r},${c}) is off the board`;
+  if (Math.abs(v) > N) return `${Math.abs(v)} is too big (use 1..${N})`;
+  if (given[r][c]) return `(${r},${c}) is a given and can't be changed`;
+  if (v === 0) { grid[r][c] = 0; out[r][c].clear(); return; }
+  if (v < 0) {
+    if (grid[r][c] === -v) return `(${r},${c}) holds ${-v}, so it can't be ruled out`;
+    out[r][c].add(-v);
+    return;
+  }
+  if (out[r][c].has(v)) return `${v} was ruled out for (${r},${c})`;
+  if (!allowed(grid, r, c, v)) return `${v} already appears in the row, column or box of (${r},${c})`;
+  grid[r][c] = v;
+}
+
+// a cell with every value ruled out
+function hasConflict() {
+  return out.some((row, r) => row.some((s, c) => grid[r][c] === 0 && s.size === N));
+}
+
+function token(r, c) {
+  if (grid[r][c]) return String(grid[r][c]);
+  if (out[r][c].size) return "-" + [...out[r][c]].sort((a, b) => a - b).join("");
+  return ".";
+}
+
+function solved() {
+  return grid.every(row => row.every(v => v !== 0));
+}
+
+function run() {
+  const lines = document.getElementById("moves").value.split("\n");
+  let count = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].trim().split(/[\s,]+/);
+    if (parts[0] === "") continue;
+    const err = parts.length !== 3 ? "expected three parts, like 0 2 5" : move(...parts);
+    if (err) {
+      render();
+      return showMsg(`Line ${i + 1}: ${err}. Stopped after ${count} moves.`);
+    }
+    count++;
+    if (solved()) {
+      render();
+      return showMsg(`Solved in ${count} moves!`);
+    }
+  }
+  render();
+  showMsg(`Done: ${count} moves.` + (hasConflict() ? " Contradiction: a cell has no values left." : ""));
+}
+
+function reset() {
+  const seed = document.getElementById("seed").value.trim() || "0";
+  document.getElementById("seed").value = seed;
+  const n = /^\d+$/.test(seed) ? Number(seed) : 0;
+  if (n >= 200 && n <= 299) { N = 4; BR = 2; BC = 2; }
+  else if (n >= 100 && n <= 199) { N = 6; BR = 2; BC = 3; }
+  else { N = 9; BR = 3; BC = 3; }
+  // seeds ending in 90..99 (90, 190, 290, ...): nearly finished board with
+  // 10, 9, ..., 1 empty cells
+  const blanks = n % 100 >= 90 ? 100 - n % 100 : Infinity;
+  grid = randomPuzzle(seed, blanks);
+  given = grid.map(row => row.map(v => v !== 0));
+  out = grid.map(row => row.map(() => new Set()));
+  render();
+  showMsg("");
+}
+
+function showMsg(text) {
+  document.getElementById("msg").textContent = text;
+}
+
+function render() {
+  const board = document.getElementById("board");
+  board.innerHTML = "";
+  board.style.gridTemplateColumns = `repeat(${N}, 46px)`;
+  for (let r = 0; r < N; r++)
+    for (let c = 0; c < N; c++) {
+      const el = document.createElement("div");
+      el.className = "cell";
+      if (given[r][c]) el.classList.add("given");
+      if ((c + 1) % BC === 0 && c !== N - 1) el.classList.add("thick-r");
+      if ((r + 1) % BR === 0 && r !== N - 1) el.classList.add("thick-b");
+      if (grid[r][c]) el.textContent = grid[r][c];
+      else if (out[r][c].size) {
+        if (out[r][c].size === N) el.classList.add("conflict");
+        const notes = document.createElement("div");
+        notes.className = "notes";
+        notes.style.gridTemplateColumns = `repeat(${BC}, 1fr)`;
+        for (let v = 1; v <= N; v++) {
+          const s = document.createElement("span");
+          s.textContent = out[r][c].has(v) ? v : "";
+          notes.appendChild(s);
+        }
+        el.appendChild(notes);
+      }
+      board.appendChild(el);
+    }
+  document.getElementById("state").textContent =
+    `Board: ${N}x${N}, boxes ${BR}x${BC}\n` +
+    grid.map((row, r) => row.map((_, c) => token(r, c)).join(" ")).join("\n");
+}
+
+document.getElementById("run").onclick = run;
+document.getElementById("reset").onclick = reset;
+reset();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>8 Queens</title>
+<style>
+  body { font-family: sans-serif; padding: 2rem; }
+  #top { display: flex; gap: 2rem; align-items: flex-start; }
+  #board {
+    display: inline-grid;
+    border: 4px solid #333;
+  }
+  .cell { display: flex; align-items: center; justify-content: center; font-size: 44px; }
+  .crown { color: white; opacity: 0.85; }
+  .cell { position: relative; }
+  .num {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 24px; font-weight: bold; color: blue;
+    text-shadow: -1px -1px 0 white, 1px -1px 0 white, -1px 1px 0 white, 1px 1px 0 white;
+  }
+  .light { background: #c0392b; }
+  .dark { background: #222; }
+  #help { font-size: 0.9em; line-height: 1.4; width: 410px; margin-top: 1rem; }
+  #panel { display: flex; flex-direction: column; gap: 0.5rem; width: 320px; }
+  textarea { height: 120px; font-family: monospace; }
+  pre { background: #f4f4f4; padding: 0.5rem; margin: 0; }
+  #msg { min-height: 1.2em; }
+  #seedrow { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+</style>
+</head>
+<body>
+
+<div id="top">
+  <div>
+    <div id="board"></div>
+    <div id="help">
+      <b>Goal:</b> move the queens so that no two attack each other
+      (no two share a row, column or diagonal).<br><br>
+      <b>How to move</b><br>
+      Type one move per line as <code>QUEEN DIRECTION STEPS</code>, e.g. <code>1 R 2</code>.<br>
+      QUEEN is the number shown on the queen.<br>
+      DIRECTION is <code>R</code> (right), <code>L</code> (left), <code>U</code> (up) or <code>D</code> (down).<br>
+      STEPS is how many cells to move (<code>1</code>, <code>2</code>, ...).<br>
+      A queen can't move off the board, onto another queen, or past another queen.<br>
+      Click Run to play the moves. Reset restores the starting board.
+    </div>
+  </div>
+
+  <div id="panel">
+    <div id="seedrow">
+      <label>Seed <input id="seed" value="0"></label>
+      <button id="reset">Reset</button>
+    </div>
+    <label>Moves</label>
+    <textarea id="moves"></textarea>
+    <button id="run">Run</button>
+    <div id="msg"></div>
+    <label>State</label>
+    <pre id="state"></pre>
+  </div>
+</div>
+
+<script>
+let N = 8; // board is N x N, with N queens
+let queens = []; // (row, col) of each queen, one per column
+
+// seeded random number generator (string hash + mulberry32)
+function makeRng(seed) {
+  let a = 0;
+  for (const ch of seed) a = (Math.imul(31, a) + ch.charCodeAt(0)) | 0;
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function reset() {
+  const seed = document.getElementById("seed").value.trim() || "0";
+  document.getElementById("seed").value = seed;
+  const rand = makeRng(seed);
+  N = seed === "100" ? 4 : 8; // seed 100: small 4x4 board
+  queens = [];
+  for (let c = 0; c < N; c++) {
+    const r = seed === "0" || seed === "100" ? c : Math.floor(rand() * N); // seeds 0 and 100: diagonal
+    queens.push([r, c]);
+  }
+  render();
+  showMsg("");
+}
+
+const DIRS = { U: [-1, 0], D: [1, 0], L: [0, -1], R: [0, 1] };
+
+// move queen q (1-8) `steps` cells; returns an error string, or nothing if it worked
+function move(q, d, steps) {
+  const i = Number(q) - 1;
+  if (!(i >= 0 && i < N && /^\d+$/.test(q))) return `no queen "${q}" (use 1 to ${N})`;
+  if (!DIRS[d]) return `"${d}" isn't a direction (use U, D, L, R)`;
+  if (!/^[1-9]\d*$/.test(steps)) return `"${steps}" isn't a number of steps`;
+  const [dr, dc] = DIRS[d];
+  let [r, c] = queens[i];
+  for (let k = 0; k < Number(steps); k++) {
+    r += dr;
+    c += dc;
+    if (r < 0 || r >= N || c < 0 || c >= N) return `queen ${q} would go off the board`;
+    if (queens.some(([qr, qc]) => qr === r && qc === c)) return `queen ${q} is blocked by another queen`;
+  }
+  queens[i] = [r, c];
+}
+
+// number of pairs of queens that attack each other
+function attacks() {
+  let count = 0;
+  for (let i = 0; i < N; i++)
+    for (let j = i + 1; j < N; j++) {
+      const [r1, c1] = queens[i], [r2, c2] = queens[j];
+      if (r1 === r2 || c1 === c2 || Math.abs(r1 - r2) === Math.abs(c1 - c2)) count++;
+    }
+  return count;
+}
+
+function run() {
+  const lines = document.getElementById("moves").value.split("\n");
+  let count = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].trim().toUpperCase().split(/\s+/);
+    if (parts[0] === "") continue;
+    const err = parts.length !== 3 ? "expected three parts, like 1 R 2" : move(...parts);
+    if (err) {
+      render();
+      return showMsg(`Line ${i + 1}: ${err}. Stopped after ${count} moves.`);
+    }
+    count++;
+  }
+  render();
+  const a = attacks();
+  showMsg(a === 0 ? `Solved in ${count} moves!` : `Done: ${count} moves. ${a} pairs still attack.`);
+}
+
+function showMsg(text) {
+  document.getElementById("msg").textContent = text;
+}
+
+function render() {
+  const board = document.getElementById("board");
+  board.innerHTML = "";
+  board.style.gridTemplateColumns = `repeat(${N}, 50px)`;
+  board.style.gridTemplateRows = `repeat(${N}, 50px)`;
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      const el = document.createElement("div");
+      el.className = "cell " + ((r + c) % 2 ? "dark" : "light");
+      const i = queens.findIndex(([qr, qc]) => qr === r && qc === c);
+      if (i >= 0) el.innerHTML = `<span class="crown">♛</span><span class="num">${i + 1}</span>`;
+      board.appendChild(el);
+    }
+  }
+  document.getElementById("state").textContent =
+    queens.map(([r, c], i) => `${i + 1}: (${r},${c})`).join("\n");
+}
+
+document.getElementById("run").onclick = run;
+document.getElementById("reset").onclick = reset;
+reset();
+</script>
+
+</body>
+</html>

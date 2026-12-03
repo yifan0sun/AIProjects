@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Tower of Hanoi</title>
+<style>
+  body { font-family: sans-serif; padding: 2rem; }
+  #top { display: flex; gap: 2rem; align-items: flex-start; }
+  #panel { display: flex; flex-direction: column; gap: 0.5rem; width: 320px; }
+  textarea { height: 120px; font-family: monospace; }
+  pre { background: #f4f4f4; padding: 0.5rem; margin: 0; }
+  #msg { min-height: 1.2em; }
+  #help { font-size: 0.9em; line-height: 1.4; width: 460px; margin-top: 1rem; }
+</style>
+</head>
+<body>
+
+<div id="top">
+  <div id="left">
+    <svg id="scene" width="480" height="220" viewBox="0 0 480 220"></svg>
+    <div id="help">
+      <b>Goal:</b> move all three rings from the left pole L to the right pole R.
+      Ring 1 is the smallest and ring 3 the biggest.<br><br>
+      <b>State</b><br>
+      A tuple saying which pole each ring is on: (ring 1, ring 2, ring 3).
+      The start is <code>(L,L,L)</code> and the goal is <code>(R,R,R)</code>.<br><br>
+      <b>How to move</b><br>
+      Type one action per line as <code>RING POLE</code>, e.g. <code>1 R</code> to move ring 1 to pole R.<br>
+      Poles are <code>L</code> (left), <code>C</code> (center) and <code>R</code> (right).<br>
+      A move is valid only if the ring is the top ring on its pole, and it goes onto an empty pole or a bigger ring.<br>
+      Click Run to play the actions. Reset restores the starting state.
+    </div>
+  </div>
+
+  <div id="panel">
+    <button id="reset">Reset</button>
+    <label>Actions</label>
+    <textarea id="moves"></textarea>
+    <button id="run">Run</button>
+    <div id="msg"></div>
+    <label>State</label>
+    <pre id="state"></pre>
+  </div>
+</div>
+
+<script>
+const NUM_RINGS = 3;
+const POLES = ["L", "C", "R"];
+let rings = [];  // rings[i] = pole that ring i+1 is on
+
+// rings on pole p, smallest number first (the smallest one is on top)
+function ringsOn(p) {
+  return rings.map((q, i) => i + 1).filter(r => rings[r - 1] === p);
+}
+
+// move ring r to pole p; returns an error string, or nothing if it worked
+function move(rs, p) {
+  if (!/^\d+$/.test(rs) || Number(rs) < 1 || Number(rs) > NUM_RINGS) return `"${rs}" isn't a ring (use 1..${NUM_RINGS})`;
+  if (!POLES.includes(p)) return `"${p}" isn't a pole (use L, C, R)`;
+  const r = Number(rs);
+  const src = rings[r - 1];
+  if (src === p) return `ring ${r} is already on pole ${p}`;
+  if (Math.min(...ringsOn(src)) !== r) return `ring ${r} is not the top ring on pole ${src}`;
+  const dest = ringsOn(p);
+  if (dest.length && Math.min(...dest) < r) return `ring ${r} can't go on top of the smaller ring ${Math.min(...dest)}`;
+  rings[r - 1] = p;
+}
+
+function stateText() {
+  return `(${rings.join(",")})`;
+}
+
+function run() {
+  const lines = document.getElementById("moves").value.split("\n");
+  let count = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].replace(/[(),]/g, " ").trim().toUpperCase().split(/\s+/);
+    if (parts[0] === "") continue;
+    const err = parts.length !== 2 ? "expected two parts, like 1 R" : move(...parts);
+    if (err) {
+      render();
+      return showMsg(`Line ${i + 1}: ${err}. Stopped after ${count} moves.`);
+    }
+    count++;
+    if (rings.every(p => p === "R")) {
+      render();
+      return showMsg(`Solved in ${count} moves!`);
+    }
+  }
+  render();
+  showMsg(`Done: ${count} moves.`);
+}
+
+function reset() {
+  rings = Array(NUM_RINGS).fill("L");
+  render();
+  showMsg("");
+}
+
+function showMsg(text) {
+  document.getElementById("msg").textContent = text;
+}
+
+const COLOR = ["#85b7eb", "#5dcaa5", "#f2a623"];
+
+function render() {
+  const BASE = 190, H = 30;
+  let s = `<rect x="10" y="${BASE}" width="460" height="12" rx="3" fill="#8a6d3b"/>`;
+  POLES.forEach((p, k) => {
+    const cx = 85 + k * 155;
+    s += `<rect x="${cx - 5}" y="50" width="10" height="${BASE - 50}" rx="3" fill="#8a6d3b"/>`;
+    s += `<text x="${cx}" y="${BASE + 26}" text-anchor="middle" font-size="14">${p}</text>`;
+    // biggest ring at the bottom
+    ringsOn(p).sort((a, b) => b - a).forEach((r, level) => {
+      const w = 30 + 34 * r, y = BASE - (level + 1) * H;
+      s += `<rect x="${cx - w / 2}" y="${y}" width="${w}" height="${H - 2}" rx="8" fill="${COLOR[r - 1]}" stroke="#222" stroke-width="1.5"/>`;
+      s += `<text x="${cx}" y="${y + H / 2 + 4}" text-anchor="middle" font-size="14" font-weight="bold">${r}</text>`;
+    });
+  });
+  document.getElementById("scene").innerHTML = s;
+  document.getElementById("state").textContent = stateText();
+}
+
+document.getElementById("run").onclick = run;
+document.getElementById("reset").onclick = reset;
+reset();
+</script>
+
+</body>
+</html>

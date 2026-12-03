@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Cleaning Robot</title>
+<style>
+  body { font-family: sans-serif; padding: 2rem; }
+  #top { display: flex; gap: 2rem; align-items: flex-start; }
+  #panel { display: flex; flex-direction: column; gap: 0.5rem; width: 440px; }
+  textarea { height: 160px; font-family: monospace; width: 100%; box-sizing: border-box; }
+  pre { background: #f4f4f4; padding: 0.5rem; margin: 0; white-space: pre-wrap; font-size: 0.85em; }
+  #msg { min-height: 1.2em; }
+  #msg.err { color: #a32d2d; }
+  #msg.win { color: #27500a; font-weight: bold; font-size: 1.1em; }
+  #help { font-size: 0.9em; line-height: 1.4; width: 560px; margin-top: 1rem; }
+  #rules { width: 560px; margin-top: 1rem; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { flex: 1; padding: 6px; border: 1px solid #999; background: #eee; cursor: pointer; }
+  .tabs button.on { background: #fff; border-bottom-color: #fff; font-weight: bold; }
+  .tab { border: 1px solid #999; border-top: none; padding: 10px; margin-top: -0.5rem; }
+  #pad { display: grid; grid-template-columns: repeat(3, 48px); gap: 4px; justify-content: center; margin-bottom: 10px; }
+  #pad button { height: 38px; font-size: 18px; }
+  #acts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+  #acts button { height: 30px; }
+  #pane-txt pre { margin-bottom: 10px; }
+  #log { margin-top: 10px; max-height: 160px; overflow: auto; }
+</style>
+</head>
+<body>
+
+<div id="top">
+  <div id="left">
+    <svg id="scene" width="420" height="420" viewBox="0 0 420 420"></svg>
+
+    <div id="help">
+      <b>Goal:</b> get the toilet clean and close the lid.<br><br>
+      <b>How to act</b><br>
+      Use the Buttons tab (or arrow keys), or type one action per line in the Text tab and click Run. The Text tab also shows the goal, the current facts, and the action rules.
+      Every action you click is added to the plan in the Text tab, and Run replays the plan from the start. Undo removes the last action.<br>
+      The robot moves one square at a time, can't go through walls (the thick lines), and has one hand.
+      Each action is a rule: it only runs if its preconditions are true facts, and then it adds and removes facts.
+      Variables like <code>x</code> are filled in by matching the preconditions against the facts.
+      Squares are named by column and row, e.g. <code>a4</code> is column a, row 4.
+    </div>
+
+  </div>
+
+  <div id="panel">
+    <button id="reset">Reset</button>
+    <div id="msg"></div>
+    <div class="tabs">
+      <button id="tab-btn" class="on">Buttons</button>
+      <button id="tab-txt">Text</button>
+    </div>
+    <div class="tab" id="pane-btn">
+      <div id="pad">
+        <span></span><button data-a="Up">&uarr;</button><span></span>
+        <button data-a="Left">&larr;</button><span></span><button data-a="Right">&rarr;</button>
+        <span></span><button data-a="Down">&darr;</button><span></span>
+      </div>
+      <div id="acts">
+        <button data-a="Pick(Brush)">Pick brush</button>
+        <button data-a="Drop">Drop</button>
+        <button data-a="OpenLid">Open lid</button>
+        <button data-a="CloseLid">Close lid</button>
+        <button data-a="Scrub">Scrub</button>
+        <button id="undo">Undo</button>
+      </div>
+      <pre id="log"></pre>
+    </div>
+    <div class="tab" id="pane-txt" style="display:none">
+      <label>Actions</label>
+      <textarea id="moves"></textarea>
+      <button id="run" style="width:100%; margin: 6px 0 10px">Run</button>
+      <label>Goal</label>
+      <pre id="goal"></pre>
+      <label>Facts (state)</label>
+      <pre id="state"></pre>
+      <label>Action rules</label>
+      <pre id="rulebox"></pre>
+    </div>
+  </div>
+</div>
+
+<script>
+// 7x7 room. Columns a..g left to right, rows 1..7 top to bottom.
+const N = 7;
+const COLS = "abcdefg";
+const name = (r, c) => COLS[c] + (r + 1);
+const ROBOT_START = "a4", BRUSH_AT = "d7", TOILET = "g4";
+
+// walls between neighbouring squares: "a4|b4" is a wall between a4 and b4
+const WALLS = new Set([
+  "a2|b2", "a3|b3", "a5|b5", "a6|b6",              // wall right of column a (door at a4)
+  "b1|b2", "c1|c2", "e1|e2", "f1|f2",              // under the top corridor (gap at d)
+  "b6|b7", "c6|c7", "e6|e7", "f6|f7",              // above the bottom corridor (gap at d)
+  "f2|g2", "f3|g3", "f5|g5", "f6|g6",              // left of column g (gap at row 4)
+  "d3|d4", "c4|d4",                                // corners in the middle
+  "e2|e3", "d3|e3",
+  "c4|c5", "b5|c5",
+]);
+const inside = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
+const blocked = (a, b) => WALLS.has(`${a}|${b}`) || WALLS.has(`${b}|${a}`);
+const canGo = (r, c, r2, c2) => inside(r2, c2) && !blocked(name(r, c), name(r2, c2));
+
+// static facts: North(x, y) means y is the open square just north of x, etc.
+const STATIC = [];
+for (let r = 0; r < N; r++)
+  for (let c = 0; c < N; c++) {
+    const x = name(r, c);
+    if (canGo(r, c, r - 1, c)) STATIC.push(["North", x, name(r - 1, c)]);
+    if (canGo(r, c, r + 1, c)) STATIC.push(["South", x, name(r + 1, c)]);
+    if (canGo(r, c, r, c - 1)) STATIC.push(["West", x, name(r, c - 1)]);
+    if (canGo(r, c, r, c + 1)) STATIC.push(["East", x, name(r, c + 1)]);
+  }
+STATIC.push(["ToiletAt", TOILET]);
+
+// action rules: name, parameters, preconditions, add list, delete list
+const P = s => s.match(/[\w?]+/g);  // "At(?x)" -> ["At", "?x"]
+const RULES = [
+  { name: "Up",    params: [], pre: ["At(?x)", "North(?x, ?y)"], add: ["At(?y)"], del: ["At(?x)"] },
+  { name: "Down",  params: [], pre: ["At(?x)", "South(?x, ?y)"], add: ["At(?y)"], del: ["At(?x)"] },
+  { name: "Left",  params: [], pre: ["At(?x)", "West(?x, ?y)"],  add: ["At(?y)"], del: ["At(?x)"] },
+  { name: "Right", params: [], pre: ["At(?x)", "East(?x, ?y)"],  add: ["At(?y)"], del: ["At(?x)"] },
+  { name: "Pick",  params: ["?i"], pre: ["At(?x)", "In(?i, ?x)", "HandEmpty"],
+    add: ["Holding(?i)"], del: ["In(?i, ?x)", "HandEmpty"] },
+  { name: "Drop",  params: [], pre: ["At(?x)", "Holding(?i)"],
+    add: ["In(?i, ?x)", "HandEmpty"], del: ["Holding(?i)"] },
+  { name: "OpenLid",  params: [], pre: ["At(?x)", "ToiletAt(?x)", "HandEmpty", "LidClosed"],
+    add: ["LidOpen"], del: ["LidClosed"] },
+  { name: "CloseLid", params: [], pre: ["At(?x)", "ToiletAt(?x)", "HandEmpty", "LidOpen"],
+    add: ["LidClosed"], del: ["LidOpen"] },
+  { name: "Scrub", params: [], pre: ["At(?x)", "ToiletAt(?x)", "Holding(Brush)", "LidOpen"],
+    add: ["Clean"], del: ["Dirty"] },
+];
+
+const START = [`At(${ROBOT_START})`, "HandEmpty", `In(Brush, ${BRUSH_AT})`, "Dirty", "LidClosed"];
+const GOAL = ["Clean", "LidClosed"];
+
+let state = [];  // list of facts, each an array like ["At", "a4"]
+const key = f => f[0] + (f.length > 1 ? `(${f.slice(1).join(", ")})` : "");
+const has = f => state.some(g => key(g) === key(f));
+const sub = (pat, b) => pat.map(t => (t.startsWith("?") && b[t]) ? b[t] : t);
+
+// all ways to make the preconditions true, by matching them against the facts
+function match(pre, b, facts) {
+  if (pre.length === 0) return [b];
+  const pat = sub(pre[0], b), out = [];
+  for (const f of facts) {
+    if (f.length !== pat.length) continue;
+    const nb = { ...b };
+    let ok = true;
+    for (let i = 0; i < pat.length && ok; i++) {
+      if (pat[i].startsWith("?")) nb[pat[i]] = f[i];
+      else ok = pat[i] === f[i];
+    }
+    if (ok) out.push(...match(pre.slice(1), nb, facts));
+  }
+  return out;
+}
+
+// the first precondition that can't be matched, for error messages
+function firstFailure(pre, b, facts) {
+  for (const p of pre) {
+    const ms = match([p], b, facts);
+    if (ms.length === 0) return key(sub(p, b));
+    b = ms[0];
+  }
+}
+
+// run one action like "Pick(Brush)" or "Up"; returns an error string, or nothing if it worked
+function act(text) {
+  const parts = text.match(/\w+/g) || [];
+  const rule = RULES.find(r => r.name.toLowerCase() === (parts[0] || "").toLowerCase());
+  if (!rule) return `no action called "${parts[0]}"`;
+  const args = parts.slice(1);
+  if (args.length !== rule.params.length) return `${rule.name} takes ${rule.params.length} argument(s)`;
+  const b = {};
+  rule.params.forEach((p, i) => b[p] = args[i][0].toUpperCase() + args[i].slice(1).toLowerCase());
+  const pre = rule.pre.map(P), facts = [...state, ...STATIC];
+  const ms = match(pre, b, facts);
+  if (ms.length === 0) {
+    const f = firstFailure(pre, b, facts);
+    if (/^(North|South|West|East)/.test(f)) return `can't move ${rule.name.toLowerCase()}, there's a wall`;
+    return `precondition not true: ${f.replace(/\?/g, "")}`;
+  }
+  const m = ms[0];
+  const del = rule.del.map(s => key(sub(P(s), m)));
+  state = state.filter(f => !del.includes(key(f)));
+  for (const s of rule.add) if (!has(sub(P(s), m))) state.push(sub(P(s), m));
+}
+
+const moves = n => `${n} move${n === 1 ? "" : "s"}`;
+const reached = () => GOAL.every(g => has(P(g)));
+const planLines = () => document.getElementById("moves").value.split("\n").filter(s => s.trim());
+
+function run() {
+  state = START.map(P);
+  const lines = document.getElementById("moves").value.split("\n");
+  let count = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim() === "") continue;
+    const err = act(lines[i].trim());
+    if (err) { render(); showMsg(`Line ${i + 1}: ${err}. Stopped after ${moves(count)}.`, true); return false; }
+    count++;
+    if (reached()) { render(); showMsg(`Done! Task completed in ${moves(count)}.`, false, true); return true; }
+  }
+  render();
+  showMsg(moves(count));
+  return true;
+}
+
+// clicking a button: add the action to the plan and replay the plan from the start,
+// so the picture always matches the Actions box. If the new action fails, take it back out.
+function click(a) {
+  const box = document.getElementById("moves");
+  const before = box.value;
+  if (!run()) {  // the typed plan already has a bad line
+    showMsg(document.getElementById("msg").textContent + " Fix the plan in the Text tab first.", true);
+    return;
+  }
+  box.value = (before.trim() ? before.trimEnd() + "\n" : "") + a;
+  const ok = run();
+  if (!ok) {
+    const msg = document.getElementById("msg").textContent.replace(/^Line \d+: /, "").replace(/\. Stopped after.*$/, "");
+    box.value = before;
+    run();
+    showMsg(msg, true);
+  }
+}
+
+// remove the last action
+function undo() {
+  const lines = planLines();
+  lines.pop();
+  document.getElementById("moves").value = lines.join("\n");
+  run();
+}
+
+function reset() {
+  state = START.map(P);
+  document.getElementById("moves").value = "";
+  render();
+  showMsg("");
+}
+
+function showMsg(text, err, win) {
+  const m = document.getElementById("msg");
+  m.textContent = text;
+  m.className = err ? "err" : win ? "win" : "";
+}
+
+function showTab(which) {
+  document.getElementById("pane-btn").style.display = which === "btn" ? "" : "none";
+  document.getElementById("pane-txt").style.display = which === "txt" ? "" : "none";
+  document.getElementById("tab-btn").className = which === "btn" ? "on" : "";
+  document.getElementById("tab-txt").className = which === "txt" ? "on" : "";
+}
+
+// ---------- drawing ----------
+const CELL = 56, M = 22;  // cell size, margin for the a..g / 1..7 labels
+const where = n => [Number(n.slice(1)) - 1, COLS.indexOf(n[0])];
+const center = n => { const [r, c] = where(n); return [M + c * CELL + CELL / 2, M + r * CELL + CELL / 2]; };
+
+const BRUSH = `<rect x="-3" y="-28" width="6" height="40" fill="#555"/>
+  <ellipse cx="0" cy="14" rx="13" ry="7" fill="#5dcaa5" stroke="#222" stroke-width="2"/>`;
+const icon = (svg, x, y, s) => `<g transform="translate(${x},${y}) scale(${s})">${svg}</g>`;
+
+function toilet(x, y, s) {
+  const fact = f => has(P(f));
+  let t = `<rect x="12" y="-42" width="24" height="32" rx="4" fill="#fff" stroke="#222" stroke-width="2"/>
+    <path d="M-22 8 L-16 34 L16 34 L22 8" fill="#fff" stroke="#222" stroke-width="2"/>
+    <ellipse cx="0" cy="2" rx="26" ry="13" fill="#fff" stroke="#222" stroke-width="2"/>`;
+  if (fact("LidOpen")) {
+    t += `<ellipse cx="0" cy="0" rx="21" ry="8" fill="#e8e8e8" stroke="#222"/>`;
+    if (fact("Dirty")) t += [[-10, 0], [6, -2], [12, 3]].map(([a, b]) => `<circle cx="${a}" cy="${b}" r="3.5" fill="#8a6d3b"/>`).join("");
+  } else {
+    t += `<ellipse cx="0" cy="-1" rx="26" ry="11" fill="#ddd" stroke="#222" stroke-width="2"/>`;
+  }
+  if (fact("Clean"))  // sparkles
+    t += [[-34, -18], [30, 14], [-30, 26]].map(([a, b]) =>
+      `<path d="M${a} ${b - 7} L${a + 2} ${b - 2} L${a + 7} ${b} L${a + 2} ${b + 2} L${a} ${b + 7} L${a - 2} ${b + 2} L${a - 7} ${b} L${a - 2} ${b - 2} Z" fill="#ef9f27"/>`).join("");
+  return icon(t, x, y, s);
+}
+
+const ROBOT = `<line x1="0" y1="-24" x2="0" y2="-34" stroke="#222" stroke-width="2"/><circle cx="0" cy="-36" r="4" fill="#e24b4a"/>
+  <rect x="-24" y="-24" width="48" height="42" rx="9" fill="#cfcfcf" stroke="#222" stroke-width="2"/>
+  <circle cx="-10" cy="-8" r="5" fill="#222"/><circle cx="10" cy="-8" r="5" fill="#222"/>
+  <circle cx="-14" cy="22" r="5" fill="#444"/><circle cx="14" cy="22" r="5" fill="#444"/>
+  <line x1="24" y1="0" x2="36" y2="0" stroke="#222" stroke-width="3"/>`;
+
+function render() {
+  let s = "";
+  for (let r = 0; r < N; r++)
+    for (let c = 0; c < N; c++)
+      s += `<rect x="${M + c * CELL}" y="${M + r * CELL}" width="${CELL}" height="${CELL}" fill="#fafafa" stroke="#ddd"/>`;
+  for (let i = 0; i < N; i++) {
+    s += `<text x="${M + i * CELL + CELL / 2}" y="15" text-anchor="middle" font-size="12" fill="#777">${COLS[i]}</text>`;
+    s += `<text x="10" y="${M + i * CELL + CELL / 2 + 4}" text-anchor="middle" font-size="12" fill="#777">${i + 1}</text>`;
+  }
+  for (const w of WALLS) {
+    const [a, b] = w.split("|").map(where);
+    if (a[0] === b[0]) {  // same row: vertical wall between columns
+      const x = M + Math.max(a[1], b[1]) * CELL, y = M + a[0] * CELL;
+      s += `<line x1="${x}" y1="${y - 3}" x2="${x}" y2="${y + CELL + 3}" stroke="#333" stroke-width="6" stroke-linecap="round"/>`;
+    } else {              // same column: horizontal wall between rows
+      const y = M + Math.max(a[0], b[0]) * CELL, x = M + a[1] * CELL;
+      s += `<line x1="${x - 3}" y1="${y}" x2="${x + CELL + 3}" y2="${y}" stroke="#333" stroke-width="6" stroke-linecap="round"/>`;
+    }
+  }
+  s += `<rect x="${M}" y="${M}" width="${N * CELL}" height="${N * CELL}" fill="none" stroke="#333" stroke-width="6"/>`;
+
+  const at = state.find(f => f[0] === "At")[1];
+  const shift = n => n === at ? 4 : 0;  // make room for the robot in the same square
+
+  const [tx, ty] = center(TOILET);
+  s += toilet(tx + shift(TOILET), ty + 4, 0.62);
+  for (const f of state) if (f[0] === "In") {
+    const [x, y] = center(f[2]);
+    s += icon(BRUSH, x + shift(f[2]), y + 4, 0.7);
+  }
+
+  const [rx, ry] = center(at), off = (at === TOILET || state.some(f => f[0] === "In" && f[2] === at)) ? -15 : -4;
+  s += icon(ROBOT, rx + off, ry + 4, 0.5);
+  const held = state.find(f => f[0] === "Holding");
+  if (held) s += icon(BRUSH, rx + off + 21, ry + 4, 0.45);
+
+  if (reached()) {
+    s += `<rect x="${M}" y="${M}" width="${N * CELL}" height="${N * CELL}" fill="none" stroke="#3b6d11" stroke-width="8"/>`;
+    s += `<rect x="${M + 70}" y="${M + N * CELL / 2 - 34}" width="${N * CELL - 140}" height="56" rx="10" fill="#eaf3de" stroke="#3b6d11" stroke-width="2" opacity="0.95"/>`;
+    s += `<text x="${M + N * CELL / 2}" y="${M + N * CELL / 2 + 3}" text-anchor="middle" font-size="26" font-weight="bold" fill="#27500a">Done!</text>`;
+  }
+  document.getElementById("scene").innerHTML = s;
+  document.getElementById("goal").textContent = GOAL.join("\n");
+  document.getElementById("state").textContent = state.map(key).join("\n");
+  const plan = planLines();
+  document.getElementById("log").textContent = plan.length ? plan.map((a, i) => `${i + 1}. ${a}`).join("\n") : "(no actions yet)";
+}
+
+function showRules() {
+  const clean = a => a.join(", ").replace(/\?/g, "");
+  const fmt = r => {
+    const head = r.name + (r.params.length ? `(${clean(r.params)})` : "");
+    return `${head.padEnd(10)} pre: ${clean(r.pre)}\n${"".padEnd(10)} add: ${clean(r.add)}` +
+           (r.del.length ? `   del: ${clean(r.del)}` : "");
+  };
+  document.getElementById("rulebox").textContent = RULES.map(fmt).join("\n") +
+    `\n\nStatic facts: North(x, y), South(x, y), West(x, y), East(x, y) for neighbouring squares with no wall between them, ToiletAt(${TOILET})`;
+}
+
+document.querySelectorAll("button[data-a]").forEach(b => b.onclick = () => click(b.dataset.a));
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA") return;
+  const k = { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right" }[e.key];
+  if (k) { e.preventDefault(); click(k); }
+});
+document.getElementById("run").onclick = run;
+document.getElementById("undo").onclick = undo;
+document.getElementById("reset").onclick = reset;
+document.getElementById("tab-btn").onclick = () => showTab("btn");
+document.getElementById("tab-txt").onclick = () => { showTab("txt"); };
+document.getElementById("moves").oninput = render;
+showRules();
+reset();
+</script>
+
+</body>
+</html>

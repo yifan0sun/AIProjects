@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Slider Puzzle</title>
+<style>
+  body { font-family: sans-serif; padding: 2rem; }
+  #top { display: flex; gap: 2rem; align-items: flex-start; }
+  #board {
+    position: relative;
+    display: inline-grid;
+    gap: 2px;
+    padding: 4px;
+    border: 4px solid #2233cc;
+    background: #bbb;
+  }
+  .cell { background: #ddd; }
+  .car {
+    border: 2px solid #222;
+    margin: 3px;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: bold;
+  }
+  .exit { position: absolute; top: -8px; height: 8px; width: 50px; background: #ddd; }
+  #panel { display: flex; flex-direction: column; gap: 0.5rem; width: 320px; }
+  textarea { height: 120px; font-family: monospace; }
+  pre { background: #f4f4f4; padding: 0.5rem; margin: 0; }
+  #msg { min-height: 1.2em; }
+  #help { font-size: 0.9em; line-height: 1.4; width: 330px; margin-top: 1rem; }
+  #seedrow { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+</style>
+</head>
+<body>
+
+<div id="top">
+  <div id="left">
+    <div id="board"></div>
+    <div id="help">
+      <b>Goal:</b> get the blue car (B) out through the exit in the top wall.<br><br>
+      <b>How to move</b><br>
+      Type one move per line as <code>COLOR DIRECTION AMOUNT</code>, e.g. <code>Y R 1</code>.<br>
+      COLOR is the code shown on the car (Y, R, LB, ...).<br>
+      DIRECTION is <code>R</code> (right), <code>L</code> (left), <code>U</code> (up) or <code>D</code> (down).<br>
+      AMOUNT is how many cells to slide (<code>1</code>, <code>2</code>, ...), or <code>*</code> to slide as far as it will go.<br>
+      Horizontal cars only move L/R, vertical cars only U/D, and a car can't move into a wall or another car.<br>
+      Click Run to play the moves. Reset restores the starting board.
+    </div>
+  </div>
+
+  <div id="panel">
+    <div id="seedrow">
+      <label>Seed <input id="seed" value="0"></label>
+      <button id="reset">Reset</button>
+    </div>
+    <label>Moves</label>
+    <textarea id="moves"></textarea>
+    <button id="run">Run</button>
+    <div id="msg"></div>
+    <label>State</label>
+    <pre id="state"></pre>
+  </div>
+</div>
+
+<script>
+// Each car: code, color, top-left (row, col), orientation (H/V), length
+const START = [
+  { id: "LB", color: "lightblue",  row: 0, col: 0, dir: "V", len: 2 },
+  { id: "Y",  color: "yellow",     row: 0, col: 1, dir: "H", len: 3 },
+  { id: "G",  color: "green",      row: 0, col: 4, dir: "V", len: 2 },
+  { id: "C",  color: "beige",      row: 0, col: 5, dir: "V", len: 2 },
+  { id: "P",  color: "purple",     row: 2, col: 4, dir: "H", len: 2 },
+  { id: "B",  color: "blue",       row: 4, col: 3, dir: "V", len: 2 },
+  { id: "O",  color: "orange",     row: 3, col: 0, dir: "H", len: 2 },
+  { id: "R",  color: "red",        row: 3, col: 2, dir: "V", len: 2 },
+  { id: "LG", color: "lightgreen", row: 4, col: 0, dir: "V", len: 2 },
+  { id: "PK", color: "pink",       row: 4, col: 1, dir: "V", len: 2 },
+  { id: "M",  color: "magenta",    row: 1, col: 1, dir: "H", len: 3 },
+  { id: "GR", color: "darkgray",   row: 4, col: 5, dir: "V", len: 2 },
+];
+const TARGET = "B";  // the car that has to get out
+const DIRS = { U: [-1, 0], D: [1, 0], L: [0, -1], R: [0, 1] };
+
+let N = 6;        // board is N x N
+let exitCol = 3;  // the exit is a gap in the top wall above this column
+let cars = [];
+
+// cells a car covers, as "r,c" strings
+function cells(car) {
+  const out = [];
+  for (let i = 0; i < car.len; i++) {
+    const r = car.row + (car.dir === "V" ? i : 0);
+    const c = car.col + (car.dir === "H" ? i : 0);
+    out.push(`${r},${c}`);
+  }
+  return out;
+}
+
+function onBoard(key) {
+  const [r, c] = key.split(",").map(Number);
+  return r >= 0 && r < N && c >= 0 && c < N;
+}
+
+// seeded random number generator (string hash + mulberry32)
+function makeRng(seed) {
+  let a = 0;
+  for (const ch of seed) a = (Math.imul(31, a) + ch.charCodeAt(0)) | 0;
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Random but always solvable:
+// 1. put the target at the very back of the exit column, with the
+//    column above it empty (so it could drive straight out),
+// 2. place `count` other cars randomly,
+// 3. shuffle the other cars with random legal moves,
+// 4. start over if nothing ended up blocking the target.
+// Every move can be undone, so the target can always get back out.
+function randomLayout(seed, count) {
+  const rand = makeRng(seed);
+  const pick = n => Math.floor(rand() * n);
+  const target = START.find(c => c.id === TARGET);
+  while (true) {
+    const others = START.filter(c => c.id !== TARGET)
+      .map(c => [rand(), c]).sort((a, b) => a[0] - b[0])
+      .slice(0, count).map(x => x[1]);
+    const placed = [{ ...target, dir: "V", row: N - target.len, col: exitCol }];
+    const path = [];
+    for (let r = 0; r < N - target.len; r++) path.push(`${r},${exitCol}`);
+    const taken = new Set([...cells(placed[0]), ...path]);
+    for (const car of others) {
+      const dir = rand() < 0.5 ? "H" : "V";
+      for (let t = 0; t < 100; t++) {
+        const c = { ...car, dir,
+          row: pick(dir === "V" ? N + 1 - car.len : N),
+          col: pick(dir === "H" ? N + 1 - car.len : N) };
+        if (cells(c).every(k => !taken.has(k))) {
+          cells(c).forEach(k => taken.add(k));
+          placed.push(c);
+          break;
+        }
+      }
+    }
+    if (placed.length < count + 1) continue; // didn't fit, try again
+
+    cars = placed;
+    for (let i = 0; i < 2000; i++) {
+      const car = cars[1 + pick(count)];
+      const d = car.dir === "H" ? "LR"[pick(2)] : "UD"[pick(2)];
+      move(car.id, d, "1"); // illegal moves just fail, that's fine
+    }
+    const filled = new Set(cars.flatMap(cells));
+    if (path.some(k => filled.has(k))) return cars;
+  }
+}
+
+// move a car `amt` cells (a number, or "*" for as far as it can go);
+// returns an error string, or nothing if it worked
+function move(id, d, amt) {
+  const car = cars.find(c => c.id === id);
+  if (!car) return `no car called "${id}"`;
+  if (!DIRS[d]) return `"${d}" isn't a direction (use U, D, L, R)`;
+  if (amt !== "*" && !/^[1-9]\d*$/.test(amt)) return `"${amt}" isn't an amount (use 1, 2, ... or *)`;
+  const [dr, dc] = DIRS[d];
+  if ((car.dir === "H") !== (dr === 0)) return `${id} is ${car.dir === "H" ? "horizontal" : "vertical"} and can't move ${d}`;
+
+  // how many free cells are in front of the car
+  const taken = new Set(cars.filter(c => c !== car).flatMap(cells));
+  let free = 0;
+  while (cells({ ...car, row: car.row + dr * (free + 1), col: car.col + dc * (free + 1) })
+           .every(k => onBoard(k) && !taken.has(k))) free++;
+
+  // only the target can drive out: moving up its column with a clear path to the exit
+  const canExit = id === TARGET && d === "U" && car.col === exitCol && free === car.row;
+
+  const n = amt === "*" ? (canExit ? Infinity : free) : Number(amt);
+  if (canExit && n > free) {
+    cars = cars.filter(c => c !== car); // drove out of the lot
+    return;
+  }
+  if (free === 0) return `${id} is blocked`;
+  if (n > free) return `${id} can only move ${free} ${d}`;
+  car.row += dr * n;
+  car.col += dc * n;
+}
+
+function run() {
+  const lines = document.getElementById("moves").value.split("\n");
+  let count = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].trim().toUpperCase().split(/\s+/);
+    if (parts[0] === "") continue;
+    const err = parts.length !== 3 ? "expected three parts, like Y R 1" : move(...parts);
+    if (err) {
+      render();
+      return showMsg(`Line ${i + 1}: ${err}. Stopped after ${count} moves.`);
+    }
+    count++;
+    if (!cars.some(c => c.id === TARGET)) {
+      render();
+      return showMsg(`Solved in ${count} moves!`);
+    }
+  }
+  render();
+  showMsg(`Done: ${count} moves.`);
+}
+
+function reset() {
+  const seed = document.getElementById("seed").value.trim() || "0";
+  document.getElementById("seed").value = seed;
+  // seeds 100-200: small 3x3 lot with just the target and one other car
+  const small = /^\d+$/.test(seed) && Number(seed) >= 100 && Number(seed) <= 200;
+  N = small ? 3 : 6;
+  exitCol = small ? 2 : 3;
+  if (seed === "0") cars = START.map(c => ({ ...c }));
+  else if (seed === "100") cars = [  // simplest puzzle: red is in blue's way
+    { ...START.find(c => c.id === "B"), row: 1, col: 2 },
+    { ...START.find(c => c.id === "R"), row: 0, col: 1, dir: "H" },
+  ];
+  else if (small) {
+    // on 3x3 the only solvable blocker is a 2-long car in the top-right corner
+    // (it slides left to let blue out); just pick which car it is
+    const rand = makeRng(seed);
+    const twos = START.filter(c => c.id !== TARGET && c.len === 2);
+    cars = [
+      { ...START.find(c => c.id === TARGET), row: 1, col: 2 },
+      { ...twos[Math.floor(rand() * twos.length)], row: 0, col: 1, dir: "H" },
+    ];
+  }
+  else cars = randomLayout(seed, START.length - 1);
+  render();
+  showMsg("");
+}
+
+function showMsg(text) {
+  document.getElementById("msg").textContent = text;
+}
+
+function render() {
+  const board = document.getElementById("board");
+  board.innerHTML = "";
+  board.style.gridTemplateColumns = `repeat(${N}, 50px)`;
+  board.style.gridTemplateRows = `repeat(${N}, 50px)`;
+  for (let i = 0; i < N * N; i++) {
+    const c = document.createElement("div");
+    c.className = "cell";
+    c.style.gridArea = `${Math.floor(i / N) + 1} / ${(i % N) + 1}`;
+    board.appendChild(c);
+  }
+  const exitEl = document.createElement("div");
+  exitEl.className = "exit";
+  exitEl.style.left = `${8 + exitCol * 52}px`;
+  board.appendChild(exitEl);
+
+  for (const car of cars) {
+    const el = document.createElement("div");
+    el.className = "car";
+    el.textContent = car.id;
+    el.style.background = car.color;
+    const rows = car.dir === "V" ? car.len : 1;
+    const cols = car.dir === "H" ? car.len : 1;
+    el.style.gridArea = `${car.row + 1} / ${car.col + 1} / span ${rows} / span ${cols}`;
+    board.appendChild(el);
+  }
+  document.getElementById("state").textContent =
+    `Board: ${N}x${N}, exit above column ${exitCol}\n` +
+    cars.map(c => `${c.id}: (${c.row},${c.col}) ${c.dir}${c.len}`).join("\n");
+}
+
+document.getElementById("run").onclick = run;
+document.getElementById("reset").onclick = reset;
+reset();
+</script>
+
+</body>
+</html>
