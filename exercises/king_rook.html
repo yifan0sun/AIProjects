@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Mini Chess 4x4 (King and Rook)</title>
+<style>
+  body { font-family: sans-serif; padding: 2rem; }
+  #top { display: flex; gap: 2rem; align-items: flex-start; }
+  #board { display: inline-grid; grid-template-columns: repeat(4, 80px); grid-template-rows: repeat(4, 80px); border: 2px solid #333; user-select: none; }
+  .sq { position: relative; display: flex; align-items: center; justify-content: center; font-size: 62px;
+        font-family: "Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols2", serif; }
+  .light { background: #eedcb4; } .dark { background: #b58863; }
+  .sq.last.light { background: #f3e27a; } .sq.last.dark { background: #d0b84a; }
+  .sq.sel { box-shadow: inset 0 0 0 4px #2233cc; }
+  .sq.check { background-image: radial-gradient(circle, rgba(220,30,30,.9) 0%, rgba(220,30,30,.5) 45%, rgba(220,30,30,0) 72%); }
+  .sq.target::after { content: ""; position: absolute; width: 20px; height: 20px; border-radius: 50%; background: rgba(20,40,160,.35); }
+  .sq.target.occ::after { width: 72px; height: 72px; background: none; border: 5px solid rgba(20,40,160,.35); box-sizing: border-box; }
+  #board.clickable .sq { cursor: grab; touch-action: none; }
+  .ghost { position: fixed; z-index: 10; pointer-events: none; transform: translate(-50%, -50%); font-size: 62px; cursor: grabbing;
+           font-family: "Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols2", serif; }
+  .pw { color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 1px #000; }
+  .pb { color: #111; }
+  .num { position: absolute; left: 4px; top: 2px; font-size: 12px; font-family: sans-serif; }
+  .empty-num { font-size: 20px; font-family: sans-serif; opacity: .6; }
+  .light .num, .light .empty-num { color: #8a6440; } .dark .num, .dark .empty-num { color: #f5e6c8; }
+  #who { font-size: 1.05em; margin-bottom: 0.6rem; } #who .turn { color: #555; font-size: 0.9em; margin-left: 0.4rem; }
+  #help { font-size: 0.9em; line-height: 1.4; width: 330px; margin-top: 1rem; }
+  #panel { display: flex; flex-direction: column; gap: 0.5rem; width: 360px; }
+  .row { display: flex; gap: 0.5rem; align-items: center; }
+  textarea { height: 140px; font-family: monospace; width: 100%; box-sizing: border-box; }
+  pre { background: #f4f4f4; padding: 0.5rem; margin: 0; white-space: pre-wrap; word-break: break-all; }
+  #record { max-height: 220px; overflow: auto; }
+  #msg { min-height: 1.2em; font-weight: bold; }
+  h4 { margin: 0.8rem 0 0 0; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { flex: 1; padding: 6px; border: 1px solid #999; background: #eee; cursor: pointer; }
+  .tabs button.on { background: #fff; font-weight: bold; }
+  .tab { border: 1px solid #999; border-top: none; padding: 10px; display: flex; flex-direction: column; gap: 0.4rem; }
+  .note { color: #666; font-size: 0.85em; min-height: 1.2em; }
+  input.wide { flex: 1; font-family: monospace; }
+</style>
+</head>
+<body>
+<a href="index.html" style="display:inline-block;margin-bottom:1rem;font-size:0.9em;color:#2233cc;text-decoration:none;">&larr; All exercises</a>
+
+<div id="top">
+  <div>
+    <div id="who"></div>
+    <div id="board"></div>
+    <div id="help">
+      <b>Goal:</b> checkmate the other king. Each side has a king and a rook on a 4&times;4 board, and they move as in chess. White moves first.<br><br>
+      <b>Draws:</b> stalemate, only the two kings left, 50 moves each with no capture, or the same board three times.<br><br>
+      <b>Squares</b> are numbered 0 to 15, row by row from the top left (shown on the board).
+      A <b>move</b> is the square a piece moves from and the square it moves to, e.g. <code>[12, 8]</code>. Drag a piece to one of the highlighted squares, or type the two numbers.<br><br>
+      <b>Boards</b> are 16 characters, row by row from the top left: <code>K</code>, <code>R</code> for White, <code>k</code>, <code>r</code> for Black, <code>.</code> for empty.
+      The start is <code>.k.r........R.K.</code><br><br>
+      <b>Players:</b> each side is played by hand (by default you play both) or by the strategy in its tab.<br><br>
+      <b>Strategies:</b> a JSON object that maps boards to moves, for boards where that side is to move. For example
+      <code>{".k.r........R.K.": [12, 8]}</code>. The current board is shown under State, ready to copy.
+      Click Apply (or Watch, if nobody plays by hand).
+      If a strategy has no legal move for a board, the game pauses so you can play that move by hand, then carries on.
+    </div>
+  </div>
+
+  <div id="panel">
+    <h4 style="margin-top:0">Players</h4>
+    <div class="row"><b style="width:3.5em">White</b>
+      <select id="player-w"><option value="me">Me (by hand)</option><option value="strategy">My strategy (White tab)</option></select></div>
+    <div class="row"><b style="width:3.5em">Black</b>
+      <select id="player-b"><option value="me">Me (by hand)</option><option value="strategy">My strategy (Black tab)</option></select></div>
+    <div class="row">Strategy speed
+      <select id="speed"><option value="500">2 moves/s</option><option value="100">10 moves/s</option><option value="10">as fast as possible</option></select></div>
+
+    <h4>Start board (White to move)</h4>
+    <div class="row"><input id="start" class="wide"><button id="standard">Standard</button></div>
+    <button id="new">New game</button>
+
+    <h4>Move by hand</h4>
+    <div class="row"><input id="move" placeholder="from to, e.g. 12 8" size="14"><button id="play">Move</button></div>
+
+    <h4>Strategies</h4>
+    <div class="tabs"><button id="tab-w" class="on">White strategy</button><button id="tab-b">Black strategy</button></div>
+    <div class="tab">
+      <textarea id="strat-w" spellcheck="false" placeholder='White moves, e.g. {".k.r........R.K.": [12, 8], ...}'></textarea>
+      <textarea id="strat-b" spellcheck="false" placeholder='Black moves, e.g. {".k.r....R.....K.": [3, 7], ...}' style="display:none"></textarea>
+      <div class="row"><button id="apply" style="flex:1">Apply</button><button id="load">Load file…</button></div>
+      <input type="file" id="file" accept=".json,application/json" style="display:none">
+      <div class="note" id="applied"></div>
+    </div>
+
+    <div id="msg"></div>
+    <div class="row"><label>State</label><button id="copy">Copy</button></div>
+    <pre id="state"></pre>
+    <div class="note" id="clock"></div>
+    <label>Record of actions</label>
+    <pre id="record"></pre>
+  </div>
+</div>
+
+<script>
+const N = 4, S = 16;
+const START = ".k.r........R.K.";
+const GLYPH = { k: "♚", r: "♜" };
+const SIDE = { w: "White", b: "Black" };
+const NAME = { me: "me", strategy: "my strategy" };
+const ROOK = [[1,0],[-1,0],[0,1],[0,-1]];
+const KING = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+const $ = id => document.getElementById(id);
+
+// a board is a 16-character string, row by row from the top left; "." is empty
+const colorOf = p => p === "." ? null : (p === p.toUpperCase() ? "w" : "b");
+const other = s => s === "w" ? "b" : "w";
+const onBoard = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
+
+// null if the text is a well-formed board, else what's wrong
+function boardProblem(b) {
+  if (typeof b !== "string" || b.length !== S) return `it has ${String(b).length} characters, not ${S}`;
+  const bad = [...b].find(ch => !"KRkr.".includes(ch));
+  if (bad) return `"${bad}" isn't one of K, R, k, r or .`;
+  return null;
+}
+
+// a start board, or a string saying what's wrong
+function startProblem(b) {
+  const p = boardProblem(b);
+  if (p) return p;
+  for (const k of ["K", "k"]) { const n = [...b].filter(x => x === k).length; if (n !== 1) return `${SIDE[colorOf(k)]} has ${n} kings, not 1`; }
+  for (const r of ["R", "r"]) if ([...b].filter(x => x === r).length > 1) return `there's more than one ${r}`;
+  if (inCheck(b, "b")) return "Black is in check but it's White's move";
+  return null;
+}
+
+// is square sq attacked by side `by`?
+function attacked(b, sq, by) {
+  const r0 = Math.floor(sq / N), c0 = sq % N;
+  const is = (r, c, t) => { const p = b[r * N + c]; return colorOf(p) === by && p.toLowerCase() === t; };
+  for (const [dr, dc] of KING) if (onBoard(r0 + dr, c0 + dc) && is(r0 + dr, c0 + dc, "k")) return true;
+  for (const [dr, dc] of ROOK) {
+    let r = r0 + dr, c = c0 + dc;
+    while (onBoard(r, c)) {
+      if (b[r * N + c] !== ".") { if (is(r, c, "r")) return true; break; }
+      r += dr; c += dc;
+    }
+  }
+  return false;
+}
+const kingSq = (b, s) => b.indexOf(s === "w" ? "K" : "k");
+const inCheck = (b, s) => attacked(b, kingSq(b, s), other(s));
+function applyMove(b, m) {
+  const a = [...b]; a[m.to] = a[m.from]; a[m.from] = "."; return a.join("");
+}
+
+function legalMoves(b, s) {
+  const out = [];
+  for (let from = 0; from < S; from++) {
+    const p = b[from];
+    if (colorOf(p) !== s) continue;
+    const rook = p.toLowerCase() === "r", r0 = Math.floor(from / N), c0 = from % N;
+    for (const [dr, dc] of rook ? ROOK : KING) {
+      let r = r0 + dr, c = c0 + dc;
+      while (onBoard(r, c)) {
+        const to = r * N + c, q = b[to];
+        if (colorOf(q) === s) break;
+        const m = { from, to };
+        if (!inCheck(applyMove(b, m), s)) out.push(m);
+        if (q !== "." || !rook) break;
+        r += dr; c += dc;
+      }
+    }
+  }
+  return out;
+}
+
+let board, side, clock, history, record, legal, lastMove, selected = null, over = null;
+let players = { w: "me", b: "me" };
+let strat = { w: null, b: null };   // board -> move, for a side played by "strategy"
+let paused = false, pending = null, speed = 500, startBoard = START, tab = "w";
+
+const byHand = s => players[s] === "me" || paused;
+
+function result() {
+  if (legal.length === 0) return inCheck(board, side) ? `Checkmate. ${SIDE[other(side)]} wins!` : "Draw by stalemate.";
+  if (!/[Rr]/.test(board)) return "Draw: only the two kings are left.";
+  if (clock >= 100) return "Draw by the 50-move rule (50 moves each with no capture).";
+  if (history.filter(h => h === board + side).length >= 3) return "Draw: the same board three times.";
+  return null;
+}
+
+function next() {
+  selected = null;
+  legal = legalMoves(board, side);
+  over = result();
+  render();
+  if (over) return showMsg(over);
+  if (byHand(side)) return showMsg(paused ? $("msg").textContent : `${SIDE[side]} to move.`);
+  showMsg(`${SIDE[side]}: my strategy is playing...`);
+  pending = setTimeout(autoMove, speed);
+}
+
+// the legal move [from, to], or null
+function findMove(mv) {
+  if (!Array.isArray(mv) || mv.length !== 2) return null;
+  return legal.find(m => m.from === mv[0] && m.to === mv[1]) || null;
+}
+
+function autoMove() {
+  pending = null;
+  const mv = strat[side][board];
+  let problem = null, m = null;
+  if (mv === undefined) problem = `The ${SIDE[side]} strategy has no move for board "${board}".`;
+  else if (!(m = findMove(mv))) problem = `The ${SIDE[side]} strategy plays ${JSON.stringify(mv)} on board "${board}", which isn't a legal move.`;
+  if (problem) { paused = true; render(); return showMsg(problem + ` Play this ${SIDE[side]} move by hand.`); }
+  play(m, NAME.strategy);
+  next();
+}
+
+function play(m, who) {
+  const p = board[m.from], cap = board[m.to] !== ".", mover = side;
+  board = applyMove(board, m);
+  side = other(side);
+  clock = cap ? 0 : clock + 1;
+  history.push(board + side);
+  lastMove = m;
+  let note = cap ? " (capture)" : "";
+  if (inCheck(board, side)) note += legalMoves(board, side).length ? " check" : " checkmate";
+  record.push(`${SIDE[mover]} (${who}): ${p === p.toUpperCase() ? p : p.toUpperCase()} ${m.from} -> ${m.to}${note}`);
+}
+
+function newGame() {
+  clearTimeout(pending); pending = null;
+  board = startBoard; side = "w";
+  clock = 0; history = [board + side]; record = []; lastMove = null; paused = false;
+  next();
+}
+
+function handMove(m) { play(m, NAME.me); paused = false; next(); }
+
+function canHand() {
+  if (over) { showMsg(`${over} The game is over; click New game to play again.`); return false; }
+  if (!byHand(side)) { showMsg(`${SIDE[side]} is played by my strategy, not by hand.`); return false; }
+  return true;
+}
+
+function playTyped() {
+  const box = $("move"), nums = box.value.match(/\d+/g);
+  if (!canHand()) return;
+  if (!nums || nums.length !== 2) return showMsg(`Type two square numbers, from and to, e.g. 12 8.`);
+  const m = findMove(nums.map(Number));
+  if (!m) return showMsg(`${nums[0]} -> ${nums[1]} isn't a legal move for ${SIDE[side]} here.`);
+  box.value = "";
+  handMove(m);
+}
+
+// read the start board, players and strategies, and start a new game
+function apply() {
+  const startIn = $("start").value.trim();
+  const sp = startProblem(startIn);
+  if (sp) return showMsg(`The start board doesn't work: ${sp}.`);
+  const got = {};
+  for (const s of ["w", "b"]) {
+    got[s] = null;
+    if ($(`player-${s}`).value !== "strategy") continue;
+    const fail = msg => { showTab(s); showMsg(msg); };
+    const text = $(`strat-${s}`).value.trim();
+    if (!text) return fail(`${SIDE[s]} is set to "My strategy", but the ${SIDE[s]} tab is empty.`);
+    let raw;
+    try { raw = JSON.parse(text); }
+    catch (e) { return fail(`The ${SIDE[s]} strategy's JSON doesn't parse: ${e.message}`); }
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+      return fail(`The ${SIDE[s]} strategy must be a JSON object, like {"${START}": [12, 8]}.`);
+    for (const k of Object.keys(raw)) {
+      const p = boardProblem(k);
+      if (p) return fail(`In the ${SIDE[s]} strategy, the board "${k}" doesn't work: ${p}.`);
+    }
+    got[s] = raw;
+  }
+  strat = got;
+  startBoard = startIn;
+  for (const s of ["w", "b"]) players[s] = $(`player-${s}`).value;
+  const desc = s => strat[s] ? `my strategy (${Object.keys(strat[s]).length} boards)` : NAME[players[s]];
+  $("applied").textContent = `Applied. White: ${desc("w")}, Black: ${desc("b")}.`;
+  newGame();
+}
+
+function updateApplyButton() {
+  $("apply").textContent = ["w", "b"].every(s => $(`player-${s}`).value !== "me") ? "Watch" : "Apply";
+}
+
+function showTab(s) {
+  tab = s;
+  for (const t of ["w", "b"]) {
+    $(`strat-${t}`).style.display = t === s ? "" : "none";
+    $(`tab-${t}`).className = t === s ? "on" : "";
+  }
+}
+
+function showMsg(text) { $("msg").textContent = text; }
+
+function render() {
+  const el = $("board");
+  el.innerHTML = "";
+  const targets = new Set(selected === null ? [] : legal.filter(m => m.from === selected).map(m => m.to));
+  const checked = inCheck(board, side) ? kingSq(board, side) : -1;
+  for (let i = 0; i < S; i++) {
+    const r = Math.floor(i / N), c = i % N, p = board[i];
+    const cell = document.createElement("div");
+    let cls = "sq " + ((r + c) % 2 ? "dark" : "light");
+    if (lastMove && (i === lastMove.from || i === lastMove.to)) cls += " last";
+    if (i === selected) cls += " sel";
+    if (i === checked) cls += " check";
+    if (targets.has(i)) cls += " target" + (p !== "." ? " occ" : "");
+    cell.className = cls;
+    cell.innerHTML = p === "." ? `<span class="empty-num">${i}</span>`
+      : `<span class="num">${i}</span><span class="${colorOf(p) === "w" ? "pw" : "pb"}">${GLYPH[p.toLowerCase()]}︎</span>`;
+    el.appendChild(cell);
+  }
+  $("state").textContent = board;
+  $("clock").textContent = `Moves since last capture: ${clock} / 100 (each side's move counts as one)`;
+  el.classList.toggle("clickable", !over && byHand(side));
+  $("who").innerHTML = `<b>White</b>: ${NAME[players.w]} &nbsp;&middot;&nbsp; <b>Black</b>: ${NAME[players.b]}` +
+    `<span class="turn">${over ? `(game over: ${over})` : `(${SIDE[side]} to move${byHand(side) ? ", by hand" : ""})`}</span>`;
+  const rec = $("record");
+  rec.textContent = record.length ? record.map((m, i) => `${i + 1}. ${m}`).join("\n") : "(no actions yet)";
+  rec.scrollTop = rec.scrollHeight;
+}
+
+// drag a piece to one of its highlighted squares; the piece follows the pointer
+const cellIndex = el => { const cell = el && el.closest && el.closest("#board .sq"); return cell ? [...$("board").children].indexOf(cell) : -1; };
+let ghost = null;
+function moveGhost(e) { ghost.style.left = e.clientX + "px"; ghost.style.top = e.clientY + "px"; }
+$("board").addEventListener("pointerdown", e => {
+  e.preventDefault();
+  const i = cellIndex(e.target);
+  if (i < 0 || !canHand()) return;
+  if (colorOf(board[i]) !== side) return showMsg(`Drag one of ${SIDE[side]}'s pieces.`);
+  selected = i;
+  render();
+  const piece = $("board").children[i].querySelector(".pw, .pb");
+  ghost = piece.cloneNode(true);
+  ghost.classList.add("ghost");
+  document.body.appendChild(ghost);
+  piece.style.opacity = "0.25";
+  moveGhost(e);
+});
+document.addEventListener("pointermove", e => { if (ghost) moveGhost(e); });
+document.addEventListener("pointerup", e => {
+  if (!ghost) return;
+  ghost.remove(); ghost = null;
+  const from = selected, to = cellIndex(document.elementFromPoint(e.clientX, e.clientY));
+  const m = legal.find(x => x.from === from && x.to === to);
+  if (m) return handMove(m);
+  selected = null;
+  render();
+  if (to >= 0 && to !== from) showMsg(`${from} -> ${to} isn't a legal move.`);
+});
+
+$("new").onclick = newGame;
+$("play").onclick = playTyped;
+$("move").addEventListener("keydown", e => { if (e.key === "Enter") playTyped(); });
+$("apply").onclick = apply;
+$("tab-w").onclick = () => showTab("w");
+$("tab-b").onclick = () => showTab("b");
+$("speed").onchange = () => { speed = Number($("speed").value); };
+$("start").addEventListener("change", apply);
+$("standard").onclick = () => { $("start").value = START; apply(); };
+for (const s of ["w", "b"]) $(`player-${s}`).addEventListener("change", () => {
+  updateApplyButton();
+  if ($(`player-${s}`).value === "strategy") showTab(s);
+  apply();
+});
+$("load").onclick = () => $("file").click();
+$("file").onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  f.text().then(t => {
+    $(`strat-${tab}`).value = t;
+    $("applied").textContent = `Loaded ${f.name} into the ${SIDE[tab]} tab. Click ${$("apply").textContent}.`;
+    e.target.value = "";
+  });
+};
+$("copy").onclick = () => {
+  try { navigator.clipboard.writeText(board).then(() => showMsg("Copied the board."), () => showMsg("Couldn't copy; select the board text instead.")); }
+  catch (e) { showMsg("Couldn't copy; select the board text instead."); }
+};
+
+$("start").value = START;
+updateApplyButton();
+newGame();
+</script>
+</body>
+</html>

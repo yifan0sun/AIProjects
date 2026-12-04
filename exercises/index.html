@@ -345,6 +345,11 @@
         <h3 class="card-title"><a class="card-main" href="tictactoe.html">Tic Tac Toe</a></h3>
       </div>
 
+      <div class="card" data-art="kingrook">
+        <div class="card-preview"><span class="card-open" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span></div>
+        <h3 class="card-title"><a class="card-main" href="king_rook.html">King and Rook</a></h3>
+      </div>
+
       <div class="card" data-art="sudoku">
         <div class="card-preview"><span class="card-open" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></span></div>
         <h3 class="card-title"><a class="card-main" href="sudoku_logic.html">Sudoku</a></h3>
@@ -471,6 +476,22 @@
           const r = Math.floor(i / 3), c = i % 3, x = x0 + c * s, y = y0 + r * s;
           out += `<rect x="${x + 2}" y="${y + 2}" width="${s - 4}" height="${s - 4}" fill="#fff"/>`;
           if (b[i] !== ".") out += `<text x="${x + s / 2}" y="${y + s / 2 + 13}" text-anchor="middle" font-size="36" font-weight="bold" fill="${b[i] === "X" ? "#c0392b" : "#2233cc"}" font-family="Inter, sans-serif">${b[i]}</text>`;
+        }
+        return out;
+      },
+
+      kingrook() {
+        // the 4x4 start board: black king and rook on top, white rook and king on the bottom
+        const s = 44, x0 = 68, y0 = 14, b = ".k.r........R.K.";
+        const glyph = { k: "&#9818;", r: "&#9820;" };
+        let out = `<rect x="${x0 - 3}" y="${y0 - 3}" width="${4 * s + 6}" height="${4 * s + 6}" fill="#333"/>`;
+        for (let i = 0; i < 16; i++) {
+          const r = Math.floor(i / 4), c = i % 4, x = x0 + c * s, y = y0 + r * s, p = b[i];
+          out += `<rect x="${x}" y="${y}" width="${s}" height="${s}" fill="${(r + c) % 2 ? "#b58863" : "#eedcb4"}"/>`;
+          if (p !== ".") {
+            const white = p === p.toUpperCase();
+            out += `<text x="${x + s / 2}" y="${y + s / 2 + 12}" text-anchor="middle" font-size="34" fill="${white ? "#fff" : "#111"}" stroke="${white ? "#111" : "none"}" stroke-width="1" font-family="'Segoe UI Symbol', 'DejaVu Sans', serif">${glyph[p.toLowerCase()]}&#xFE0E;</text>`;
+          }
         }
         return out;
       },
